@@ -5,7 +5,7 @@
     </td>
     <td width="64%" valign="middle">
      <img src="./banner_animated.gif" alt="6Rebel Sinner9 banner" width="100%" />
-<pre><code>
+<pre>
     </td>
   </tr>
 </table>
