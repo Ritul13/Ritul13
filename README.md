@@ -4,7 +4,7 @@
       <img src="./avatar_pixel.gif" alt="Ritul13 pixel avatar" width="230" />
     </td>
     <td width="64%" valign="middle">
-      <img width="100%" src="[https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=19&amp;pause=1100&amp;color=58A6FF&amp;vCenter=true&amp;width=420&amp;height=40&amp;lines=Ritul13+%2F%2F+6Rebel+Sinner9;Data+Analyst+%7C+Gamer;Linux+%26+CLI+Tool+Builder](https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=19&amp;pause=1100&amp;color=58A6FF&amp;vCenter=true&amp;width=420&amp;height=40&amp;lines=Ritul13+%2F%2F+6Rebel+Sinner9;Data+Analyst+%7C+Gamer;Linux+%26+CLI+Tool+Builder)" alt="Animated intro header" />
+      <img src="./banner_animated.jpg" alt="6Rebel Sinner9 banner" width="100%" />
 <pre><code>$ whoami
 User    : Ritul13 (6Rebel Sinner9)
 Role    : Data Analyst &amp; CLI Builder
