@@ -23,13 +23,8 @@ Stack   : Python · SQL · Bash · Linux   # edit to match your real stack
 ### Stats
 
 <p align="center">
-  <img height="150" src="https://github-readme-stats.vercel.app/api?username=Ritul13&amp;show_icons=true&amp;theme=tokyonight&amp;hide_border=true" alt="Ritul13 GitHub stats" />
-  <img height="150" src="https://github-readme-stats.vercel.app/api/top-langs/?username=Ritul13&amp;layout=compact&amp;theme=tokyonight&amp;hide_border=true" alt="Top languages" />
-</p>
-<p align="center">
   <img height="150" src="https://streak-stats.demolab.com?user=Ritul13&amp;theme=tokyonight&amp;hide_border=true" alt="GitHub streak stats" />
 </p>
-
 ### Tech & CLI Arsenal
 
 <p>
