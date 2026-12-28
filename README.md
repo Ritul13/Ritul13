@@ -5,13 +5,7 @@
     </td>
     <td width="64%" valign="middle">
      <img src="./banner_animated.gif" alt="6Rebel Sinner9 banner" width="100%" />
-<pre><code>$ whoami
-User    : Ritul13 (6Rebel Sinner9)
-Role    : Data Analyst &amp; CLI Builder
-Focus   : Linux, CLI, productivity
-Mission : Raw data → clear insights
-          &amp; fast terminal workflows
-Stack   : Python · SQL · Bash · Linux</code></pre>
+<pre><code>
     </td>
   </tr>
 </table>
