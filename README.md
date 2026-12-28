@@ -4,7 +4,7 @@
       <img src="./avatar_pixel.gif" alt="Ritul13 pixel avatar" width="230" />
     </td>
     <td width="64%" valign="middle">
-      <img src="./banner_animated.jpg" alt="6Rebel Sinner9 banner" width="100%" />
+     <img src="./banner_animated.gif" alt="6Rebel Sinner9 banner" width="100%" />
 <pre><code>$ whoami
 User    : Ritul13 (6Rebel Sinner9)
 Role    : Data Analyst &amp; CLI Builder
