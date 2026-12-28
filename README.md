@@ -1,24 +1,21 @@
 <table>
   <tr>
-    <td width="38%" align="center" valign="middle">
-      <img src="./avatar_pixel.gif" alt="Ritul13 pixel avatar" width="260" />
+    <td width="36%" align="center" valign="middle">
+      <img src="./avatar_pixel.gif" alt="Ritul13 pixel avatar" width="230" />
     </td>
-    <td width="62%" valign="middle">
-      <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=22&amp;pause=1000&amp;color=58A6FF&amp;vCenter=true&amp;width=460&amp;lines=Ritul13+%2F%2F+aka+6Rebel+Sinner9;Data+Analyst+%7C+Gaming+Enthusiast;Linux+Explorer+%7C+CLI+Tool+Builder" alt="Animated intro header" />
-
-```bash
-$ whoami
-User    : Ritul13 (aka 6Rebel Sinner9)
-Role    : Data Analyst & CLI Tool Builder
-Focus   : Linux, CLI workflows, productivity & gaming
-Mission : Turn messy data into clear insights
-          & slow habits into fast terminal tools
-Stack   : Python · SQL · Bash · Linux
-```
+    <td width="64%" valign="middle">
+      <img width="100%" src="[https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=19&amp;pause=1100&amp;color=58A6FF&amp;vCenter=true&amp;width=420&amp;height=40&amp;lines=Ritul13+%2F%2F+6Rebel+Sinner9;Data+Analyst+%7C+Gamer;Linux+%26+CLI+Tool+Builder](https://readme-typing-svg.demolab.com?font=Fira+Code&amp;weight=600&amp;size=19&amp;pause=1100&amp;color=58A6FF&amp;vCenter=true&amp;width=420&amp;height=40&amp;lines=Ritul13+%2F%2F+6Rebel+Sinner9;Data+Analyst+%7C+Gamer;Linux+%26+CLI+Tool+Builder)" alt="Animated intro header" />
+<pre><code>$ whoami
+User    : Ritul13 (6Rebel Sinner9)
+Role    : Data Analyst &amp; CLI Builder
+Focus   : Linux, CLI, productivity
+Mission : Raw data → clear insights
+          &amp; fast terminal workflows
+Stack   : Python · SQL · Bash · Linux</code></pre>
     </td>
-    
   </tr>
 </table>
+
 ### Contribution Snake
 
 <picture>
