@@ -13,7 +13,7 @@ USERNAME = os.environ.get("GITHUB_USERNAME", "Ritul13")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 
 W, H = 800, 450
-WEEKS = 18
+WEEKS = 36
 ROWS = 7
 
 # Magma Pixel HUD Palette
@@ -248,13 +248,16 @@ def main():
     base_hud = build_base_canvas()
     gunslinger = extract_gunslinger(BASE_IMG_PATH)
 
-    # Locate peak tile for the target-lock reticle
-    peak_c, peak_r = np.unravel_index(np.argmax(grid), grid.shape)
-    if grid[peak_c, peak_r] == 0:
-        peak_c, peak_r = WEEKS - 4, 3
+    # Locate peak tile in front of the barrel (right half) so the shot always fires forward
+    right_slice = grid[18:, :]
+    if right_slice.max() > 0:
+        rc, rr = np.unravel_index(np.argmax(right_slice), right_slice.shape)
+        peak_c, peak_r = int(rc + 18), int(rr)
+    else:
+        peak_c, peak_r = WEEKS - 5, 3
 
     # Grid geometry (strictly to the right of the barrel tip, zero overlap)
-    GRID_X0 = 408
+    GRID_X0 = 42
     GRID_Y0 = 152
     CELL = 16
     GAP = 4
