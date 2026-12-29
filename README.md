@@ -10,13 +10,11 @@
   </tr>
 </table>
 
-### Contribution Snake
+### Contribution HUD
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ritul13/Ritul13/output/github-contribution-grid-snake-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Ritul13/Ritul13/output/github-contribution-grid-snake.svg" />
-  <img alt="GitHub contribution grid snake animation" src="https://raw.githubusercontent.com/Ritul13/Ritul13/output/github-contribution-grid-snake.svg" />
-</picture>
+<p align="center">
+  <img src="./trigun_contrib.gif" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
+</p>
 
 ### Stats
 
