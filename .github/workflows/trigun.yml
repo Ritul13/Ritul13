@@ -1,1 +1,38 @@
+name: Update Trigun Contribution HUD
 
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Pillow and NumPy
+        run: pip install pillow numpy
+
+      - name: Generate live Trigun contribution GIF
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_USERNAME: Ritul13
+        run: python3 build_trigun.py
+
+      - name: Commit updated GIF
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add trigun_contrib.gif
+          git diff --staged --quiet || git commit -m "chore: update nightly Trigun contribution HUD"
+          git push
