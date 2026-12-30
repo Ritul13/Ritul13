@@ -1,4 +1,4 @@
-name: Update Trigun Contribution HUD
+name: Update Magma Profile HUD Suite
 
 on:
   schedule:
@@ -27,24 +27,33 @@ jobs:
       - name: Install Pillow and NumPy
         run: pip install pillow numpy
 
-      - name: Verify base image exists
-        run: test -f trigun_base.png || { echo "Missing trigun_base.png at repo root"; exit 1; }
+      - name: Verify base sprite assets exist
+        run: |
+          test -f trigun_base.png || { echo "Missing trigun_base.png"; exit 1; }
+          test -f goblin_sheet.png || { echo "Missing goblin_sheet.png"; exit 1; }
 
-      - name: Generate live Trigun contribution HUD
+      - name: Generate live Trigun HUD, Goblin Heist & Magma Terminal Suite
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_USERNAME: Ritul13
-        run: python3 build_trigun.py
+        run: |
+          python3 build_trigun.py
+          python3 build_goblin.py
+          python3 build_terminal_suite.py
 
-      - name: Commit updated GIF
+      - name: Bust GitHub Camo cache in README
+        run: |
+          python3 -c 'import re, time, pathlib; p = pathlib.Path("README.md"); v = int(time.time()); t = p.read_text(); t = re.sub(r"(trigun_contrib\.gif|goblin_heist\.gif|arsenal_loadout\.svg|language_matrix\.svg|terminal_footer\.svg)(\?v=\d+)?", rf"\1?v={v}", t); p.write_text(t)'
+
+      - name: Commit updated HUD suite
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add trigun_contrib.gif
+          git add trigun_contrib.gif goblin_heist.gif arsenal_loadout.svg language_matrix.svg terminal_footer.svg README.md
           if git diff --staged --quiet; then
             echo "No changes to commit."
             exit 0
           fi
-          git commit -m "chore: update nightly Trigun contribution HUD"
+          git commit -m "chore: update nightly Magma HUD & Goblin Daemon suite"
           git pull --rebase origin main
           git push
