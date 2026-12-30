@@ -285,7 +285,7 @@ def extract_gunslinger(base_path):
 
     is_bg |= forced_bg
 
-    # Connected-component filter: keep main body, drop stray background grid squares
+    # Connected-component filter: keep full body, drop stray background grid squares
     fg = ~is_bg
     visited = np.zeros((ch, cw), dtype=bool)
     clean_fg = np.zeros((ch, cw), dtype=bool)
@@ -376,11 +376,11 @@ def extract_gunslinger(base_path):
     return Image.fromarray(rgba, mode="RGBA"), SPR_X0, SPR_Y0, barrel_local_y, (eye_local_x, eye_local_y)
 
 
-def build_materialize_map(h, w, block=2.5):
-    """Deterministic 2.5x2.5 micro-pixel scatter map (exact 2px/3px pitch) for crisp holographic deploy/dissolve."""
+def build_materialize_map(h, w, block=2):
+    """Deterministic exact 2x2 razor-sharp micro-pixel scatter map for deploy/dissolve."""
     rng = np.random.default_rng(69)
-    yi = np.floor(np.arange(h) / block).astype(int)
-    xi = np.floor(np.arange(w) / block).astype(int)
+    yi = (np.arange(h) // int(block)).astype(int)
+    xi = (np.arange(w) // int(block)).astype(int)
     bh = int(yi.max()) + 1
     bw = int(xi.max()) + 1
     yy, xx = np.mgrid[0:bh, 0:bw]
@@ -392,14 +392,15 @@ def build_materialize_map(h, w, block=2.5):
 
 
 def apply_sprite_fx(sprite_rgba, phase, mat_map, mat_prog=1.0):
-    """Coat breeze ripple + 2.5x2.5 micro-pixel materialize/dissolve with white-hot & gold leading sparks."""
+    """Subtle 1px coat-tail breeze + exact 2x2 micro-pixel deploy/dissolve."""
     arr = np.array(sprite_rgba)
     out = arr.copy()
 
-    shift = int(round(math.sin(phase) * 1.5))
+    # Gentle 1px breeze strictly on lower-left trailing coat tip (zero knee/leg wobble)
+    shift = int(round(math.sin(phase) * 0.9))
     if shift != 0:
-        y0, y1 = 165, 232
-        x0, x1 = 4, 96
+        y0, y1 = 176, 236
+        x0, x1 = 4, 56
         out[y0:y1, x0:x1] = np.roll(arr[y0:y1, x0:x1], shift, axis=1)
 
     if mat_prog < 1.0:
@@ -426,7 +427,6 @@ def draw_classic_anime_wink(draw, ex, ey, wink_prog):
     Classic 90s anime post-shot wink + sharp 4-point white-gold star flash.
     Centered cleanly inside the front lens with 20%-trimmed rays perched on the outer rim.
     """
-    # Closed front lens (shifted ~2px down inside rim so no yellow sliver peeks out below)
     draw.rectangle([ex - 4, ey - 2, ex + 4, ey + 5], fill=(236, 186, 132))
     draw.rectangle([ex - 4, ey + 2, ex + 4, ey + 5], fill=(202, 138, 92))
     draw.line(
@@ -436,12 +436,10 @@ def draw_classic_anime_wink(draw, ex, ey, wink_prog):
     )
     draw.rectangle([ex - 2, ey + 3, ex + 2, ey + 3], fill=(252, 224, 184))
 
-    # Quick subtle diagonal gleam across the back yellow lens
     if 0.18 < wink_prog < 0.72:
         bx = ex - 12
         draw.line([(bx - 2, ey + 4), (bx + 2, ey - 1)], fill=WHITE_HOT, width=1)
 
-    # Double-peak anime flash envelope (same cadence, 20% shorter sharper rays)
     primary = math.sin(min(1.0, max(0.0, wink_prog)) * math.pi)
     shimmer = 0.25 * max(0.0, math.sin(wink_prog * math.pi * 3.0))
     strength = min(1.0, primary * 1.15 + shimmer)
@@ -452,24 +450,20 @@ def draw_classic_anime_wink(draw, ex, ey, wink_prog):
         thick = max(1, int(round(2.8 * strength)))
         diag = max(3, int(round(11 * strength)))
 
-        # Crisp thin outer halo ring (20% tighter)
         if 0.15 < wink_prog < 0.65:
             halo_r = int(6 + (wink_prog - 0.15) * 27)
             halo_c = lerp_color(GOLD_BRIGHT, SOLAR_ORANGE, (wink_prog - 0.15) / 0.50)
             draw.ellipse([gx - halo_r, gy - halo_r, gx + halo_r, gy + halo_r], outline=halo_c, width=1)
 
-        # Diagonal secondary rays
         draw.line([(gx - diag, gy - diag), (gx + diag, gy + diag)], fill=SOLAR_ORANGE, width=2)
         draw.line([(gx - diag, gy + diag), (gx + diag, gy - diag)], fill=SOLAR_ORANGE, width=2)
         d_in = max(2, diag // 2)
         draw.line([(gx - d_in, gy - d_in), (gx + d_in, gy + d_in)], fill=GOLD_BRIGHT, width=1)
         draw.line([(gx - d_in, gy + d_in), (gx + d_in, gy - d_in)], fill=GOLD_BRIGHT, width=1)
 
-        # Tapered 4-point star (gold outer diamond rays)
         draw.polygon([(gx - arm, gy), (gx, gy - thick), (gx + arm, gy), (gx, gy + thick)], fill=GOLD_BRIGHT)
         draw.polygon([(gx, gy - arm), (gx + thick, gy), (gx, gy + arm), (gx - thick, gy)], fill=GOLD_BRIGHT)
 
-        # Bright white-hot inner 4-point star core
         c_arm = max(3, int(arm * 0.62))
         c_thick = max(1, thick // 2 + 1)
         draw.polygon([(gx - c_arm, gy), (gx, gy - c_thick), (gx + c_arm, gy), (gx, gy + c_thick)], fill=WHITE_HOT)
@@ -504,7 +498,7 @@ def main():
     grid, total_commits, peak_day, streak_days = fetch_github_stats(USERNAME, TOKEN)
     base_hud = build_base_canvas()
     gunslinger, SPR_X0, SPR_Y0, barrel_local_y, (eye_lx, eye_ly) = extract_gunslinger(BASE_IMG_PATH)
-    mat_map = build_materialize_map(gunslinger.height, gunslinger.width, block=2.5)
+    mat_map = build_materialize_map(gunslinger.height, gunslinger.width, block=2)
     shock_mask = build_shock_mask()
 
     spark_specs = [
@@ -710,7 +704,7 @@ def main():
 
         # Composite Trigun sprite (full kneeling body + 2.5x2.5 micro-pixel deploy/dissolve)
         if mat_prog > 0.0:
-            spr = apply_sprite_fx(gunslinger, t_global * 5.2, mat_map, mat_prog=mat_prog)
+            spr = apply_sprite_fx(gunslinger, t_global * 2.0, mat_map, mat_prog=mat_prog)
             frame.paste(spr, (spr_x, spr_y), spr)
 
             # Post-shot wink + 20%-trimmed classic anime star flash on upper-right lens rim
@@ -849,16 +843,18 @@ def main():
         render_frame(t, status_label="DEPLOYING", mat_prog=u, aim_dy=0.0, ms=65)
         t += 0.065
 
-    # BEAT 3B [00:05.55-00:07.50]: Wider aim-scan sweep -> locks dead-level on target_y
+    # BEAT 3B [00:05.55-00:07.50]: Calm, deliberate aim glide -> rock-steady lock on target_y
     for k in range(26):
         u = k / 25.0
-        scan_osc = math.sin(u * math.pi * 2.5) * 18.0 * (1.0 - u)
-        cur_dy = max(-22.0, min(26.0, target_aim_dy * min(1.0, u * 1.3) + scan_osc))
-        locked = u >= 0.62
+        move_u = min(1.0, u / 0.58)
+        smooth = move_u * move_u * (3.0 - 2.0 * move_u)
+        micro_settle = math.sin(move_u * math.pi) * 2.5 * (1.0 - move_u)
+        cur_dy = max(-22.0, min(26.0, target_aim_dy * smooth + micro_settle))
+        locked = u >= 0.58
         ret_a = 0.0
         ret_s = 1.5
         if locked:
-            lu = (u - 0.62) / 0.38
+            lu = (u - 0.58) / 0.42
             blink = 1.0 if int(lu * 8) not in (2, 5) else 0.35
             ret_a = blink
             ret_s = 1.65 - 0.65 * lu
@@ -879,7 +875,7 @@ def main():
     # BEAT 4A [00:07.50-00:08.08]: Dead-straight horizontal bullet shot, recoil & high shell casing
     for k in range(9):
         u = (k + 1) / 9.0
-        rec = -6 if k < 3 else (-3 if k < 6 else 0)
+        rec = -4 if k < 3 else (-2 if k < 6 else 0)
         render_frame(
             t,
             status_label="FIRING",
