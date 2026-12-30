@@ -263,8 +263,8 @@ def build_language_matrix_svg(langs, repo_count):
 def build_footer_svg():
     """Module 3: Animated $ git push origin main Magma Terminal Sign-Off (800x56)."""
     blocks = []
-    n_blocks = 20
-    bx0 = 336
+    n_blocks = 18
+    bx0 = 352
     for i in range(n_blocks):
         bx = bx0 + i * 10
         ratio = i / (n_blocks - 1)
@@ -288,9 +288,9 @@ def build_footer_svg():
   <text x="26" y="32" fill="#FF6A1A" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">ritul13@6RebelSinner9</text>
   <text x="178" y="32" fill="#9E7E74" font-size="11.5" font-family="{MONO_FONT}">~ $</text>
   <text x="204" y="32" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">git push origin main</text>
-  <rect x="331" y="19" width="208" height="18" rx="3" fill="#1B0D0F" stroke="#5A221C" stroke-width="1"/>
+  <rect x="346" y="19" width="190" height="18" rx="3" fill="#1B0D0F" stroke="#5A221C" stroke-width="1"/>
   {''.join(blocks)}
-  <text x="546" y="32" fill="#FFD56B" font-size="11" font-weight="700" font-family="{MONO_FONT}">100%</text>
+  <text x="544" y="32" fill="#FFD56B" font-size="11" font-weight="700" font-family="{MONO_FONT}">100%</text>
   <text x="766" y="32" text-anchor="end" fill="#5CE08A" font-size="10.5" font-weight="700" font-family="{MONO_FONT}">UP-TO-DATE // GITHUB.COM/RITUL13</text>
   <rect class="cur" x="772" y="22" width="6" height="12" fill="#FF6A1A"/>
 </svg>
