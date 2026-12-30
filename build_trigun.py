@@ -11,6 +11,8 @@ BASE_IMG_PATH = "trigun_base.png"
 OUTPUT_PATH = "trigun_contrib.gif"
 USERNAME = os.environ.get("GITHUB_USERNAME", "Ritul13")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
+WINK_DX = int(os.environ.get("WINK_DX", "0"))
+WINK_DY = int(os.environ.get("WINK_DY", "0"))
 
 W, H = 800, 450
 WEEKS = 30
@@ -29,8 +31,9 @@ MAGMA_CRIMSON = (205, 42, 34)
 SOLAR_ORANGE = (255, 106, 26)
 GOLD_BRIGHT = (255, 213, 107)
 WHITE_HOT = (255, 248, 224)
-SMOKE_LIGHT = (188, 174, 166)
-SMOKE_DARK = (72, 58, 56)
+SMOKE_LIGHT = (196, 182, 174)
+SMOKE_MID = (128, 110, 106)
+SMOKE_DARK = (64, 48, 46)
 
 # Crisp 5x7 Pixel Font (zero external font dependencies)
 FONT_5X7 = {
@@ -39,7 +42,7 @@ FONT_5X7 = {
     "C": ["01110","10001","10000","10000","10000","10001","01110"],
     "D": ["11100","10010","10001","10001","10001","10010","11100"],
     "E": ["11111","10000","10000","11110","10000","10000","11111"],
-    "F": ["11111","10000","10000","11110","10000","10000","00000"],
+    "F": ["11111","10000","10000","11110","10000","10000","10000"],
     "G": ["01110","10001","10000","10111","10001","10001","01110"],
     "H": ["10001","10001","10001","11111","10001","10001","10001"],
     "I": ["01110","00100","00100","00100","00100","00100","01110"],
@@ -49,7 +52,7 @@ FONT_5X7 = {
     "M": ["10001","11011","10101","10101","10001","10001","10001"],
     "N": ["10001","11001","10101","10011","10001","10001","10001"],
     "O": ["01110","10001","10001","10001","10001","10001","01110"],
-    "P": ["11110","10001","10001","11110","10000","10000","00000"],
+    "P": ["11110","10001","10001","11110","10000","10000","10000"],
     "Q": ["01110","10001","10001","10001","10101","10010","01101"],
     "R": ["11110","10001","10001","11110","10100","10010","10001"],
     "S": ["01111","10000","10000","01110","00001","00001","11110"],
@@ -102,18 +105,24 @@ def lerp_color(c1, c2, t):
     return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
 
 
+def ease_out(t):
+    t = max(0.0, min(1.0, t))
+    return 1.0 - (1.0 - t) ** 1.85
+
+
 def fetch_github_stats(username, token):
     """Fetch real nightly contribution calendar via GitHub GraphQL API."""
     if not token:
         print("No GITHUB_TOKEN found — using local preview data.")
-        rng = np.random.default_rng(13)
+        rng = np.random.default_rng(34)
         grid = np.zeros((WEEKS, ROWS), dtype=int)
-        for c in range(WEEKS):
+        # Cluster preview commits in the right third like the live profile
+        for c in range(21, WEEKS):
             for r in range(ROWS):
-                if rng.random() < 0.28:
-                    grid[c, r] = int(rng.choice([1, 2, 3, 5, 8, 12]))
-        grid[24, 2] = 20
-        return grid, int(grid.sum()), 20, 3
+                if rng.random() < 0.35:
+                    grid[c, r] = int(rng.choice([1, 2, 4, 6]))
+        grid[25, 2] = 20
+        return grid, 34, 20, 4
 
     query = """
     query($login: String!) {
@@ -210,15 +219,14 @@ def build_base_canvas():
 
 def extract_gunslinger(base_path):
     """
-    Extract kneeling Trigun sprite cleanly via border flood-fill + surgical artifact masks.
-    Removes static muzzle flare, static smoke/casing, floating orange HUD line, and dim grid outlines.
-    Also auto-detects exact barrel Y and front yellow glasses center for zero-drift alignment.
+    Extract kneeling Trigun sprite cleanly via border flood-fill, surgical masks,
+    and connected-component cleanup (removes stray floating grid squares/dashes).
+    Also locks onto the front yellow glasses lens below the hair bangs.
     """
     if not os.path.exists(base_path):
         sys.exit(f"Error: '{base_path}' not found. Save your Option 3 image as '{base_path}' first.")
 
     src = Image.open(base_path).convert("RGB").resize((W, H), Image.Resampling.NEAREST)
-    # Crop stops at x=378 (just left of the baked-in orange muzzle flash)
     SPR_X0, SPR_Y0, SPR_X1, SPR_Y1 = 42, 158, 378, 400
     crop = src.crop((SPR_X0, SPR_Y0, SPR_X1, SPR_Y1))
     arr = np.array(crop, dtype=np.uint8)
@@ -228,17 +236,20 @@ def extract_gunslinger(base_path):
     g = arr[:, :, 1].astype(int)
     b = arr[:, :, 2].astype(int)
 
-    # Known external artifact zones (zero overlap with Trigun or rifle)
+    # Known external artifact zones (clear of Trigun, scope & rifle)
     forced_bg = np.zeros((ch, cw), dtype=bool)
     forced_bg[0:54, 240:] = True          # Static smoke & brass casing above barrel
     forced_bg[0:38, 195:] = True          # Upper-right smoke wisp above scope
     forced_bg[83:178, 228:] = True        # Floating diagonal orange telemetry line & dashes
-    forced_bg[83:, 254:] = True           # Open area right of front boot
+    forced_bg[83:, 254:] = True           # Open space right of front boot
 
-    # Dark obsidian + dim reddish grid outlines
-    bg_cand = forced_bg | ((r < 84) & (g < 40) & (b < 38)) | ((r < 54) & (g < 50) & (b < 50))
+    # Border flood-fill candidate colors (dark obsidian + dim reddish-brown grid lines)
+    bg_cand = forced_bg | ((r < 88) & (g < 42) & (b < 42)) | ((r < 52) & (g < 46) & (b < 46))
+    # Slightly broader dim-grid threshold only in the upper-left open area behind hair/shoulder
+    upper_left = np.zeros((ch, cw), dtype=bool)
+    upper_left[0:105, 0:110] = True
+    bg_cand |= upper_left & (r < 112) & (g < 62) & (b < 60) & (np.abs(r - g) < 58)
 
-    # Flood-fill from outer crop edges so inner dark pixels (boots/pants/shadows) stay 100% solid
     is_bg = np.zeros((ch, cw), dtype=bool)
     q = deque()
     for x in range(cw):
@@ -259,29 +270,65 @@ def extract_gunslinger(base_path):
                 is_bg[ny, nx] = True
                 q.append((ny, nx))
 
-    # Also enforce forced_bg masks even if disconnected
     is_bg |= forced_bg
-    alpha = np.where(is_bg, 0, 255).astype(np.uint8)
+
+    # Connected-component filter: drop detached ghost grid squares, smoke specks & dashes
+    fg = ~is_bg
+    visited = np.zeros((ch, cw), dtype=bool)
+    clean_fg = np.zeros((ch, cw), dtype=bool)
+    kept_sizes = []
+    for sy in range(ch):
+        for sx in range(cw):
+            if fg[sy, sx] and not visited[sy, sx]:
+                comp = []
+                cq = deque([(sy, sx)])
+                visited[sy, sx] = True
+                while cq:
+                    cy, cx = cq.popleft()
+                    comp.append((cy, cx))
+                    for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                        if 0 <= ny < ch and 0 <= nx < cw and fg[ny, nx] and not visited[ny, nx]:
+                            visited[ny, nx] = True
+                            cq.append((ny, nx))
+                if len(comp) >= 350:
+                    kept_sizes.append(len(comp))
+                    for cy, cx in comp:
+                        clean_fg[cy, cx] = True
+
+    alpha = np.where(clean_fg, 255, 0).astype(np.uint8)
 
     # Auto-detect exact rifle barrel centerline Y at rightmost barrel edge
     barrel_ys = np.where(alpha[:, -12:] > 0)[0]
     barrel_local_y = int(np.median(barrel_ys)) if len(barrel_ys) > 0 else 66
 
-    # Auto-detect front yellow glasses lens center in face region
-    fy0, fy1, fx0, fx1 = 42, 68, 126, 162
+    # Auto-detect front yellow glasses lens STRICTLY below the blond hair bangs
+    fy0, fy1, fx0, fx1 = 44, 62, 122, 158
     face_r = r[fy0:fy1, fx0:fx1]
     face_g = g[fy0:fy1, fx0:fx1]
     face_b = b[fy0:fy1, fx0:fx1]
     face_a = alpha[fy0:fy1, fx0:fx1]
-    yellow_mask = (face_r > 180) & (face_g > 130) & (face_b < 95) & (face_a > 0)
-    ys, xs = np.where(yellow_mask)
-    if len(xs) > 4:
+    lens_mask = (
+        (face_r > 175)
+        & (face_g > 115)
+        & (face_b < 88)
+        & ((face_r - face_b) > 110)
+        & (face_a > 0)
+    )
+    ys, xs = np.where(lens_mask)
+    if len(xs) > 3:
+        # Cluster into rightmost lens (front eye facing the rifle)
         max_x = xs.max()
         front = xs >= (max_x - 8)
-        eye_local_x = int(round(fx0 + xs[front].mean()))
-        eye_local_y = int(round(fy0 + ys[front].mean()))
+        eye_local_x = int(round(fx0 + xs[front].mean())) + WINK_DX
+        eye_local_y = int(round(fy0 + ys[front].mean())) + WINK_DY
     else:
-        eye_local_x, eye_local_y = 145, 55
+        eye_local_x = 143 + WINK_DX
+        eye_local_y = 51 + WINK_DY
+
+    print(
+        f"Sprite extracted: kept {len(kept_sizes)} component(s) {kept_sizes} | "
+        f"barrel_y={SPR_Y0 + barrel_local_y} | eye_global=({SPR_X0 + eye_local_x}, {SPR_Y0 + eye_local_y})"
+    )
 
     rgba = np.dstack([arr, alpha])
     return Image.fromarray(rgba, mode="RGBA"), SPR_X0, SPR_Y0, barrel_local_y, (eye_local_x, eye_local_y)
@@ -292,7 +339,6 @@ def build_materialize_map(h, w, block=8):
     rng = np.random.default_rng(69)
     bh = (h + block - 1) // block
     bw = (w + block - 1) // block
-    # Slight vertical + horizontal wave mixed with crisp scatter
     yy, xx = np.mgrid[0:bh, 0:bw]
     base = 0.35 * (1.0 - yy / max(bh - 1, 1)) + 0.25 * (xx / max(bw - 1, 1))
     noise = rng.random((bh, bw)) * 0.65
@@ -306,7 +352,6 @@ def apply_sprite_fx(sprite_rgba, phase, mat_map, mat_prog=1.0):
     arr = np.array(sprite_rgba)
     out = arr.copy()
 
-    # Subtle 1-2px wind ripple along lower-left trailing crimson coat
     shift = int(round(math.sin(phase) * 1.5))
     if shift != 0:
         y0, y1 = 165, 232
@@ -328,35 +373,60 @@ def apply_sprite_fx(sprite_rgba, phase, mat_map, mat_prog=1.0):
     return Image.fromarray(out, mode="RGBA")
 
 
-def draw_tweaked_wink(draw, ex, ey, wink_prog):
+def draw_classic_anime_wink(draw, ex, ey, wink_prog):
     """
-    Unmistakable post-shot Trigun wink with warm cheek lift, bold curved lash,
-    and an animated 4-point white-hot & incandescent gold anime star glint.
+    Big classic 90s anime post-shot wink + oversized 4-point white-gold star flash.
+    Uses a snappy double-peak flash curve so it reads unmistakably even at thumbnail size.
     """
-    # Close front lens with warm skin cheek push + subtle lid highlight
-    draw.rectangle([ex - 5, ey - 3, ex + 5, ey + 3], fill=(236, 188, 134))
-    draw.rectangle([ex - 4, ey + 1, ex + 4, ey + 3], fill=(208, 146, 98))
-    # Bold curved closed-eye arc (happy/cocky Trigun squint)
-    draw.line([(ex - 5, ey + 1), (ex - 2, ey - 1), (ex + 2, ey - 1), (ex + 5, ey + 1)], fill=(20, 10, 10), width=2)
-    # Tiny bright cheek gleam underneath
-    draw.rectangle([ex - 2, ey + 2, ex + 1, ey + 2], fill=(252, 224, 184))
+    # Closed front lens: warm cheek skin + bold curved smirk/wink lash + subtle back lens glint
+    draw.rectangle([ex - 6, ey - 4, ex + 6, ey + 4], fill=(236, 186, 132))
+    draw.rectangle([ex - 5, ey + 1, ex + 5, ey + 4], fill=(202, 138, 92))
+    draw.line(
+        [(ex - 6, ey + 2), (ex - 3, ey - 2), (ex + 2, ey - 2), (ex + 6, ey + 1)],
+        fill=(18, 9, 9),
+        width=3,
+    )
+    draw.rectangle([ex - 3, ey + 2, ex + 2, ey + 2], fill=(252, 224, 184))
 
-    # Animated 4-point star glint peaking in the middle of the wink
-    glint_strength = math.sin(wink_prog * math.pi)
-    if glint_strength > 0.18:
-        gx, gy = ex + 6, ey - 5
-        arm = max(3, int(round(12 * glint_strength)))
-        diag = max(2, int(round(5 * glint_strength)))
-        # Outer solar-orange/gold rays
-        draw.line([(gx - arm, gy), (gx + arm, gy)], fill=GOLD_BRIGHT, width=2)
-        draw.line([(gx, gy - arm), (gx, gy + arm)], fill=GOLD_BRIGHT, width=2)
-        draw.line([(gx - diag, gy - diag), (gx + diag, gy + diag)], fill=SOLAR_ORANGE, width=1)
-        draw.line([(gx - diag, gy + diag), (gx + diag, gy - diag)], fill=SOLAR_ORANGE, width=1)
-        # Crisp white-hot core
-        c_arm = max(2, arm // 2)
-        draw.line([(gx - c_arm, gy), (gx + c_arm, gy)], fill=WHITE_HOT, width=1)
-        draw.line([(gx, gy - c_arm), (gx, gy + c_arm)], fill=WHITE_HOT, width=1)
-        draw.rectangle([gx - 1, gy - 1, gx + 1, gy + 1], fill=WHITE_HOT)
+    # Quick subtle diagonal gleam across the back yellow lens (about 11px left)
+    if 0.18 < wink_prog < 0.72:
+        bx = ex - 12
+        draw.line([(bx - 2, ey + 3), (bx + 2, ey - 3)], fill=WHITE_HOT, width=1)
+
+    # Double-peak anime flash envelope (big pop -> quick dip -> big shimmer -> crisp taper)
+    primary = math.sin(min(1.0, max(0.0, wink_prog)) * math.pi)
+    shimmer = 0.25 * max(0.0, math.sin(wink_prog * math.pi * 3.0))
+    strength = min(1.0, primary * 1.15 + shimmer)
+
+    if strength > 0.14:
+        gx, gy = ex + 5, ey - 4
+        arm = max(6, int(round(32 * strength)))
+        thick = max(2, int(round(4.5 * strength)))
+        diag = max(4, int(round(14 * strength)))
+
+        # Crisp thin outer halo ring around the flash center (classic anime ping)
+        if 0.15 < wink_prog < 0.65:
+            halo_r = int(8 + (wink_prog - 0.15) * 34)
+            halo_c = lerp_color(GOLD_BRIGHT, SOLAR_ORANGE, (wink_prog - 0.15) / 0.50)
+            draw.ellipse([gx - halo_r, gy - halo_r, gx + halo_r, gy + halo_r], outline=halo_c, width=1)
+
+        # Diagonal secondary rays
+        draw.line([(gx - diag, gy - diag), (gx + diag, gy + diag)], fill=SOLAR_ORANGE, width=2)
+        draw.line([(gx - diag, gy + diag), (gx + diag, gy - diag)], fill=SOLAR_ORANGE, width=2)
+        d_in = max(2, diag // 2)
+        draw.line([(gx - d_in, gy - d_in), (gx + d_in, gy + d_in)], fill=GOLD_BRIGHT, width=1)
+        draw.line([(gx - d_in, gy + d_in), (gx + d_in, gy - d_in)], fill=GOLD_BRIGHT, width=1)
+
+        # Oversized tapered 4-point star (gold outer diamond rays)
+        draw.polygon([(gx - arm, gy), (gx, gy - thick), (gx + arm, gy), (gx, gy + thick)], fill=GOLD_BRIGHT)
+        draw.polygon([(gx, gy - arm), (gx + thick, gy), (gx, gy + arm), (gx - thick, gy)], fill=GOLD_BRIGHT)
+
+        # Bright white-hot inner 4-point star core
+        c_arm = max(4, int(arm * 0.62))
+        c_thick = max(1, thick // 2 + 1)
+        draw.polygon([(gx - c_arm, gy), (gx, gy - c_thick), (gx + c_arm, gy), (gx, gy + c_thick)], fill=WHITE_HOT)
+        draw.polygon([(gx, gy - c_arm), (gx + c_thick, gy), (gx, gy + c_arm), (gx - c_thick, gy)], fill=WHITE_HOT)
+        draw.rectangle([gx - 2, gy - 2, gx + 2, gy + 2], fill=WHITE_HOT)
 
 
 def tile_color_for_count(count, peak):
@@ -370,19 +440,34 @@ def tile_color_for_count(count, peak):
     return GOLD_BRIGHT
 
 
+def build_shock_x_mask():
+    """Precompute horizontal fade mask so shockwave never washes behind Trigun's torso."""
+    xs = np.arange(W, dtype=np.float32)
+    mask = np.clip((xs - 345.0) / 70.0, 0.0, 1.0)
+    return np.broadcast_to(mask[None, :], (H, W)).copy()
+
+
 def main():
     grid, total_commits, peak_day, streak_days = fetch_github_stats(USERNAME, TOKEN)
     base_hud = build_base_canvas()
     gunslinger, SPR_X0, SPR_Y0, barrel_local_y, (eye_lx, eye_ly) = extract_gunslinger(BASE_IMG_PATH)
     mat_map = build_materialize_map(gunslinger.height, gunslinger.width, block=8)
+    shock_x_mask = build_shock_x_mask()
 
-    # Padded 30-week grid geometry (generous left & right margins inside inner border)
+    # Fixed radial spark angles emitted from bullet impact
+    spark_specs = [
+        (0.28, 52), (0.82, 44), (1.35, 38), (1.92, 46),
+        (2.45, 55), (2.98, 42), (-0.34, 54), (-0.88, 48),
+        (-1.42, 40), (-2.05, 50), (-2.62, 46), (0.04, 62),
+    ]
+
+    # Padded 30-week grid geometry inside inner border (24..776)
     CELL = 16
     GAP = 4
     PITCH = CELL + GAP
-    GRID_X0 = 100  # Spans x=100..696 inside border 24..776 -> reticle never clips!
+    GRID_X0 = 100
 
-    # Pick peak commit strictly in front of the rifle barrel (col >= 16, i.e. x >= 420)
+    # Pick peak commit strictly in front of the rifle barrel (col >= 16 => x >= 420)
     right_slice = grid[16:, :]
     if right_slice.max() > 0:
         rc, rr = np.unravel_index(np.argmax(right_slice), right_slice.shape)
@@ -390,20 +475,22 @@ def main():
     else:
         peak_c, peak_r = WEEKS - 5, 3
 
-    # Dynamically place GRID_Y0 so Trigun's slight aim shift aligns barrel_y == target_y DEAD HORIZONTAL
-    natural_barrel_y = SPR_Y0 + barrel_local_y  # ~224
+    # Vertically center grid row around Trigun's barrel so barrel_y == target_y dead-level
+    natural_barrel_y = SPR_Y0 + barrel_local_y
     ideal_grid_y0 = natural_barrel_y - (peak_r * PITCH + CELL // 2)
-    GRID_Y0 = max(122, min(196, ideal_grid_y0))
+    GRID_Y0 = max(124, min(194, ideal_grid_y0))
 
     target_x = GRID_X0 + peak_c * PITCH + CELL // 2
     target_y = GRID_Y0 + peak_r * PITCH + CELL // 2
-
-    # Exact vertical shift so barrel_y == target_y on lock & shot (clamped cleanly inside frame)
     target_aim_dy = max(-22, min(26, target_y - natural_barrel_y))
-    barrel_x_base = SPR_X0 + gunslinger.width  # Exact barrel tip x (~378)
+    barrel_x_base = SPR_X0 + gunslinger.width
 
     raw_frames = []
     durations = []
+    peak_shock_idx = 0
+    peak_wink_idx = 0
+    debug_clean_frame = None
+    debug_wink_frame = None
 
     def render_frame(
         t_global,
@@ -418,8 +505,9 @@ def main():
         reticle_scale=1.0,
         bullet_prog=-1.0,
         beam_alpha=0.0,
-        surge_t=-1.0,
+        shock_t=-1.0,
         heatmap_alpha=0.0,
+        hold_pulse=0.0,
         hud_alpha=0.0,
         smoke_t=0.0,
         casing_t=-1.0,
@@ -438,7 +526,11 @@ def main():
             col = SOLAR_ORANGE if i == active_sq else BORDER_EMBER
             draw.rectangle([sx, sy, sx + 6, sy + 6], fill=col)
 
-        # Draw padded 30-week contribution grid with activation wave, tile ripple, waveform surge & live commits
+        # Current circular shockwave radii (for radial commit-grid flare)
+        r1 = 10.0 + ease_out(shock_t) * 240.0 if 0.0 <= shock_t <= 1.0 else -1.0
+        r2 = 8.0 + ease_out((shock_t - 0.16) / 0.84) * 185.0 if 0.16 < shock_t <= 1.0 else -1.0
+
+        # Draw padded 30-week contribution grid
         for c in range(WEEKS):
             for r in range(ROWS):
                 cx = GRID_X0 + c * PITCH + CELL // 2
@@ -456,7 +548,7 @@ def main():
                     fill_col = lerp_color(fill_col, BLEAK_PULSE, pulse * 0.85)
                     border_col = lerp_color(border_col, BORDER_EMBER, pulse)
 
-                # Beat 2: Vibrant full-deck tile ripple (physical tile swell + magma crest)
+                # Beat 2: Full-deck tile wave ripple
                 if ripple_wave >= 0.0:
                     diag = (c / max(WEEKS - 1, 1)) * 0.82 + (r / max(ROWS - 1, 1)) * 0.18
                     r_dist = abs(diag - ripple_wave)
@@ -469,31 +561,85 @@ def main():
                     fill_col = lerp_color(fill_col, wave_col, crest * 0.9)
                     border_col = lerp_color(border_col, GOLD_BRIGHT, crest * 0.85)
 
-                # Beat 4: Real commit heatmap + post-impact waveform energy surge
-                if heatmap_alpha > 0.0 and count > 0:
-                    commit_col = tile_color_for_count(count, peak_day)
-                    fill_col = lerp_color(fill_col, commit_col, heatmap_alpha)
-                    border_col = lerp_color(border_col, GOLD_BRIGHT, heatmap_alpha * 0.7)
+                # Beat 4: Radial reveal & live commit heatmap (masked clear of Trigun's torso)
+                d_imp = math.hypot(cx - target_x, cy - target_y)
+                if count > 0:
+                    rev = heatmap_alpha
+                    if r1 > 0.0 and d_imp <= r1 + 14.0:
+                        rev = max(rev, 1.0)
+                    if rev > 0.0:
+                        commit_col = tile_color_for_count(count, peak_day)
+                        if hold_pulse > 0.0:
+                            shimmer = 0.5 + 0.5 * math.sin(hold_pulse * 4.0 + c * 0.5 + r * 0.8)
+                            commit_col = lerp_color(commit_col, GOLD_BRIGHT, shimmer * 0.18)
+                        fill_col = lerp_color(fill_col, commit_col, rev)
+                        border_col = lerp_color(border_col, GOLD_BRIGHT, rev * 0.72)
 
-                if surge_t >= 0.0:
-                    # Waveform radiating outward from impact column peak_c
-                    col_dist = abs(c - peak_c) / 14.0
-                    wave_front = surge_t * 2.2 - col_dist
-                    if 0.0 < wave_front < 1.0:
-                        amp = math.sin(wave_front * math.pi)
-                        # Column equalizer wave height (stronger on middle rows, flares outward)
-                        row_env = math.exp(-((r - peak_r) ** 2) / (2.5 + 8.0 * amp))
-                        s_int = amp * row_env
-                        if s_int > 0.42:
+                # Radial circular shockwave tile flare (strictly crimson/orange/gold, fades before torso)
+                if r1 > 0.0 and cx >= 360:
+                    x_fade = min(1.0, (cx - 360.0) / 55.0)
+                    ring_env = max(0.0, 1.0 - abs(d_imp - r1) / 28.0) * (1.0 - shock_t * 0.65) * x_fade
+                    if ring_env > 0.05:
+                        if ring_env > 0.55:
                             pad_grow = max(pad_grow, 2)
-                        elif s_int > 0.15:
+                        elif ring_env > 0.25:
                             pad_grow = max(pad_grow, 1)
-                        surge_col = lerp_color(SOLAR_ORANGE, WHITE_HOT, min(1.0, s_int * 1.25))
-                        fill_col = lerp_color(fill_col, surge_col, min(1.0, s_int * 0.95))
-                        border_col = lerp_color(border_col, WHITE_HOT, min(1.0, s_int))
+                        flare_c = lerp_color(MAGMA_CRIMSON, SOLAR_ORANGE, ring_env)
+                        fill_col = lerp_color(fill_col, flare_c, ring_env * 0.85)
+                        border_col = lerp_color(border_col, GOLD_BRIGHT, ring_env)
 
                 half = CELL // 2 + pad_grow
                 draw.rectangle([cx - half, cy - half, cx + half, cy + half], fill=fill_col, outline=border_col)
+
+        # Gentle ambient ember highlight on the peak commit tile during hold
+        if hold_pulse > 0.0:
+            glow_a = 0.45 + 0.35 * math.sin(hold_pulse * 3.5)
+            gr = 14 + int(glow_a * 4)
+            gc = lerp_color(BG_BOT, SOLAR_ORANGE, glow_a * 0.65)
+            draw.ellipse([target_x - gr, target_y - gr, target_x + gr, target_y + gr], outline=gc, width=1)
+
+        # Draw circular shockwave ring(s) & radial impact sparks on a masked RGBA overlay
+        if 0.0 <= shock_t <= 1.0:
+            shock_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(shock_layer)
+
+            # Primary expanding shockwave ring (crimson/orange/gold — never washes background white)
+            a1 = int(max(0, min(255, round(240 * (1.0 - shock_t * 0.92)))))
+            if a1 > 10 and r1 > 0:
+                ri = int(r1)
+                outer_w = max(2, int(round(5 * (1.0 - shock_t * 0.6))))
+                inner_w = max(1, int(round(2 * (1.0 - shock_t * 0.5))))
+                c_out = MAGMA_CRIMSON if shock_t > 0.55 else SOLAR_ORANGE
+                c_in = GOLD_BRIGHT if shock_t > 0.14 else WHITE_HOT
+                sd.ellipse([target_x - ri, target_y - ri, target_x + ri, target_y + ri], outline=(*c_out, a1), width=outer_w)
+                if ri > 4:
+                    sd.ellipse([target_x - ri + 2, target_y - ri + 2, target_x + ri - 2, target_y + ri - 2], outline=(*c_in, a1), width=inner_w)
+
+            # Secondary lagging ripple ring
+            if r2 > 0:
+                t2 = (shock_t - 0.16) / 0.84
+                a2 = int(max(0, min(255, round(185 * (1.0 - t2)))))
+                if a2 > 12:
+                    ri2 = int(r2)
+                    sd.ellipse([target_x - ri2, target_y - ri2, target_x + ri2, target_y + ri2], outline=(*MAGMA_CRIMSON, a2), width=2)
+
+            # Crisp diagonal impact sparks shooting off peak tile
+            if shock_t < 0.62:
+                sp_u = shock_t / 0.62
+                sp_a = int(round(255 * (1.0 - sp_u)))
+                sp_col = WHITE_HOT if sp_u < 0.25 else (GOLD_BRIGHT if sp_u < 0.6 else SOLAR_ORANGE)
+                for ang, speed in spark_specs:
+                    d0 = 6.0 + ease_out(sp_u) * speed
+                    d1 = d0 + max(3.0, 11.0 * (1.0 - sp_u))
+                    x0, y0 = target_x + math.cos(ang) * d0, target_y + math.sin(ang) * d0
+                    x1, y1 = target_x + math.cos(ang) * d1, target_y + math.sin(ang) * d1
+                    sd.line([(x0, y0), (x1, y1)], fill=(*sp_col, sp_a), width=2 if sp_u < 0.4 else 1)
+
+            # Clip smoothly before Trigun's torso so he stays razor-sharp against dark obsidian
+            sa = np.array(shock_layer, dtype=np.float32)
+            sa[:, :, 3] *= shock_x_mask
+            shock_layer = Image.fromarray(sa.astype(np.uint8), mode="RGBA")
+            frame.paste(shock_layer, (0, 0), shock_layer)
 
         # Compute Trigun's current aim position
         dy_int = int(round(aim_dy))
@@ -509,29 +655,29 @@ def main():
             draw.line([(barrel_x, barrel_y), (target_x, barrel_y)], fill=laser_c, width=1)
             draw.rectangle([target_x - 2, barrel_y - 2, target_x + 2, barrel_y + 2], fill=dot_c)
 
-        # Composite Trigun sprite (with pixel-block materialize / dissolve & coat breeze)
+        # Composite Trigun sprite
         if mat_prog > 0.0:
             spr = apply_sprite_fx(gunslinger, t_global * 5.2, mat_map, mat_prog=mat_prog)
             frame.paste(spr, (spr_x, spr_y), spr)
 
-            # Tweaked post-shot wink & 4-point anime star glint (strictly after the shot!)
+            # Post-shot wink + big classic anime star flash
             if 0.0 <= wink_prog <= 1.0:
-                draw_tweaked_wink(draw, spr_x + eye_lx, spr_y + eye_ly, wink_prog)
+                draw_classic_anime_wink(draw, spr_x + eye_lx, spr_y + eye_ly, wink_prog)
 
-        # Outlined spinning brass shell casing (pops clearly against the dark grid)
+        # High-arcing outlined spinning brass shell casing (pops clearly in obsidian space above head)
         if 0.0 <= casing_t <= 1.0:
-            cx = int(spr_x + 204 - casing_t * 68)
-            cy = int(barrel_y - 6 - 52 * math.sin(casing_t * math.pi) + casing_t * 96)
+            cx = int(spr_x + 196 - casing_t * 98)
+            cy = int(barrel_y - 10 - 76 * math.sin(casing_t * math.pi) + casing_t * 62)
             if int(casing_t * 18) % 2 == 0:
-                draw.rectangle([cx - 1, cy - 1, cx + 6, cy + 3], fill=(18, 10, 10))
+                draw.rectangle([cx - 1, cy - 1, cx + 6, cy + 3], fill=(14, 8, 8))
                 draw.rectangle([cx, cy, cx + 5, cy + 2], fill=GOLD_BRIGHT)
                 draw.line([(cx + 1, cy), (cx + 4, cy)], fill=WHITE_HOT, width=1)
             else:
-                draw.rectangle([cx - 1, cy - 1, cx + 3, cy + 6], fill=(18, 10, 10))
+                draw.rectangle([cx - 1, cy - 1, cx + 3, cy + 6], fill=(14, 8, 8))
                 draw.rectangle([cx, cy, cx + 2, cy + 5], fill=SOLAR_ORANGE)
                 draw.point((cx + 1, cy + 1), fill=WHITE_HOT)
 
-        # Target-lock reticle + telemetry callout bracket (stays cleanly inside borders)
+        # Target-lock reticle + telemetry callout bracket
         if reticle_alpha > 0.05:
             r_out = int(30 * reticle_scale)
             r_in = int(14 * reticle_scale)
@@ -541,7 +687,6 @@ def main():
             draw.ellipse([target_x - r_in, target_y - r_in, target_x + r_in, target_y + r_in], outline=g_col, width=2)
             draw.line([(target_x - r_out - 10, target_y), (target_x + r_out + 10, target_y)], fill=r_col, width=1)
             draw.line([(target_x, target_y - r_out - 10), (target_x, target_y + r_out + 10)], fill=r_col, width=1)
-            # Telemetry callout box cleanly above left of target
             bx = max(410, target_x - 120)
             by = 114
             draw.line([(target_x - 20, target_y - 20), (bx + 42, by + 10), (bx + 24, by + 10)], fill=r_col, width=1)
@@ -549,9 +694,9 @@ def main():
             draw.line([(bx + 10, by + 5), (bx + 10, by + 15)], fill=g_col, width=1)
             draw.line([(bx + 5, by + 10), (bx + 15, by + 10)], fill=g_col, width=1)
 
-        # Beat 4: Dead-straight horizontal bullet & magma tracer beam (barrel_y == target_y!)
+        # Beat 4: Dead-straight horizontal bullet & magma tracer beam (barrel_y == target_y)
         if beam_alpha > 0.05 and bullet_prog > 0.0:
-            shot_y = barrel_y  # Guaranteed straight horizontal line!
+            shot_y = barrel_y
             head_x = int(barrel_x + (target_x - barrel_x) * min(1.0, bullet_prog))
             outer_c = lerp_color(BG_TOP, SOLAR_ORANGE, beam_alpha)
             mid_c = lerp_color(BG_TOP, GOLD_BRIGHT, beam_alpha)
@@ -561,11 +706,9 @@ def main():
             draw.line([(barrel_x, shot_y), (head_x, shot_y)], fill=mid_c, width=4)
             draw.line([(barrel_x, shot_y), (head_x, shot_y)], fill=core_c, width=2)
 
-            # High-velocity bullet slug tip racing along the horizontal line
             if bullet_prog < 1.0:
                 draw.rectangle([head_x - 10, shot_y - 3, head_x + 4, shot_y + 3], fill=WHITE_HOT, outline=GOLD_BRIGHT)
 
-            # Sharp horizontal muzzle flash burst
             if beam_alpha > 0.45:
                 mf = int(14 * beam_alpha)
                 draw.polygon(
@@ -580,25 +723,26 @@ def main():
                 draw.line([(barrel_x, shot_y), (barrel_x + mf, shot_y - mf)], fill=mid_c, width=2)
                 draw.line([(barrel_x, shot_y), (barrel_x + mf, shot_y + mf)], fill=mid_c, width=2)
 
-            # Impact shockwave ring right as the bullet hits target_x
-            if bullet_prog >= 0.95:
-                imp_r = int(12 + (1.0 - beam_alpha) * 38)
-                draw.ellipse([target_x - imp_r, shot_y - imp_r, target_x + imp_r, shot_y + imp_r], outline=core_c, width=2)
-
-        # Layered curling pixel smoke rising from the hot barrel tip
+        # Wide curling pixel barrel smoke (organic multi-lobe S-curve puffs, never a stiff vertical bar)
         if smoke_t > 0.0:
-            for p in range(9):
-                pt = smoke_t - p * 0.09
+            for p in range(7):
+                pt = smoke_t - p * 0.13
                 if 0.0 < pt < 1.0:
-                    curl = math.sin(pt * 8.5 + p * 0.9) * (6.0 + pt * 8.0)
-                    sx = int(barrel_x + 3 + curl + pt * 14)
-                    sy = int(barrel_y - 4 - pt * 68)
-                    sr = 2 + int(pt * 5)
-                    sc = lerp_color(SMOKE_LIGHT, SMOKE_DARK, min(1.0, pt * 1.15))
-                    sc = lerp_color(sc, BG_TOP, max(0.0, (pt - 0.65) / 0.35))
-                    draw.rectangle([sx - sr, sy - sr, sx + sr, sy + sr], fill=sc)
-                    if pt < 0.35:
-                        draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=WHITE_HOT if pt < 0.15 else SMOKE_LIGHT)
+                    fade = 1.0 - max(0.0, (pt - 0.55) / 0.45)
+                    if fade <= 0.08:
+                        continue
+                    drift_x = math.sin(pt * 7.2 + p * 1.15) * (9.0 + pt * 15.0) + pt * 24.0
+                    sx = int(barrel_x + 3 + drift_x)
+                    sy = int(barrel_y - 5 - pt * 62)
+                    sr = 2 + int(pt * 4)
+                    base_sc = SMOKE_LIGHT if pt < 0.28 else (SMOKE_MID if pt < 0.62 else SMOKE_DARK)
+                    sc = lerp_color(BG_TOP, base_sc, fade)
+                    # Layered offset pixel cluster for curling cloud shape
+                    draw.rectangle([sx - sr, sy - max(1, sr - 1), sx + sr, sy + max(1, sr - 1)], fill=sc)
+                    draw.rectangle([sx - sr + 2, sy - sr, sx + sr + 2, sy], fill=lerp_color(BG_TOP, SMOKE_MID, fade * 0.85))
+                    if pt < 0.22:
+                        ember_c = lerp_color(GOLD_BRIGHT, SMOKE_LIGHT, pt / 0.22)
+                        draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=ember_c)
 
         # Bottom-right live HUD readouts
         if hud_alpha > 0.05:
@@ -610,34 +754,34 @@ def main():
 
         raw_frames.append(np.array(frame, dtype=np.uint8))
         durations.append(ms)
+        return frame
 
     t = 0.0
 
-    # BEAT 1 [00:00-00:02.2]: Flat dim surface -> bleak pulsating activation wave
+    # BEAT 1 [00:00-00:02.1]: Flat dim surface -> bleak pulsating activation wave
     for k in range(28):
         u = k / 27.0
         wave = (u * 1.6) % 1.2 - 0.1
         render_frame(t, status_label="BOOTING", boot_wave=wave, ms=75)
         t += 0.075
 
-    # BEAT 2 [00:02.2-00:04.5]: Full-deck tile wave ripple
+    # BEAT 2 [00:02.1-00:04.35]: Full-deck tile wave ripple
     for k in range(30):
         u = k / 29.0
         render_frame(t, status_label="SCANNING", ripple_wave=-0.15 + u * 1.35, ms=75)
         t += 0.075
 
-    # BEAT 3A [00:04.5-00:05.6]: Pixelated Trigun materializes on the far left
+    # BEAT 3A [00:04.35-00:05.4]: Pixelated Trigun materializes on the far left
     for k in range(15):
         u = (k + 1) / 15.0
         render_frame(t, status_label="DEPLOYING", mat_prog=u, aim_dy=0.0, ms=70)
         t += 0.070
 
-    # BEAT 3B [00:05.6-00:07.6]: Trigun shifts aim smoothly up/down scanning & locks dead-level on target_y
+    # BEAT 3B [00:05.4-00:07.35]: Wider aim-scan sweep -> locks dead-level on target_y
     for k in range(26):
         u = k / 25.0
-        # Smooth scanning sweep that settles straight onto target_aim_dy
-        scan_osc = math.sin(u * math.pi * 2.2) * 10.0 * (1.0 - u)
-        cur_dy = target_aim_dy * min(1.0, u * 1.35) + scan_osc
+        scan_osc = math.sin(u * math.pi * 2.5) * 18.0 * (1.0 - u)
+        cur_dy = max(-22.0, min(26.0, target_aim_dy * min(1.0, u * 1.3) + scan_osc))
         locked = u >= 0.62
         ret_a = 0.0
         ret_s = 1.5
@@ -646,7 +790,7 @@ def main():
             blink = 1.0 if int(lu * 8) not in (2, 5) else 0.35
             ret_a = blink
             ret_s = 1.65 - 0.65 * lu
-        render_frame(
+        fr = render_frame(
             t,
             status_label="LOCKED" if locked else "AIMING",
             mat_prog=1.0,
@@ -656,9 +800,11 @@ def main():
             reticle_scale=ret_s,
             ms=75,
         )
+        if k == 25:
+            debug_clean_frame = fr
         t += 0.075
 
-    # BEAT 4A [00:07.6-00:08.2]: Straight horizontal bullet shot, recoil & shell casing
+    # BEAT 4A [00:07.35-00:07.94]: Dead-straight horizontal bullet shot, recoil & high shell casing
     for k in range(9):
         u = (k + 1) / 9.0
         rec = -6 if k < 3 else (-3 if k < 6 else 0)
@@ -671,66 +817,74 @@ def main():
             reticle_alpha=1.0,
             bullet_prog=min(1.0, u * 2.2),
             beam_alpha=1.0,
-            surge_t=max(-1.0, (u - 0.45) * 0.45) if u >= 0.45 else -1.0,
-            heatmap_alpha=max(0.0, (u - 0.5) * 0.8),
-            casing_t=u * 0.52,
+            shock_t=max(-1.0, (u - 0.42) * 0.32) if u >= 0.42 else -1.0,
+            heatmap_alpha=max(0.0, (u - 0.55) * 0.5),
+            casing_t=u * 0.46,
             ms=65,
         )
         t += 0.065
 
-    # BEAT 4B [00:08.2-00:09.5]: Waveform energy surge & live commit heatmap + HUD snap-in
-    for k in range(17):
-        u = (k + 1) / 17.0
+    # BEAT 4B [00:07.94-00:09.52]: Circular shockwave ring, sparks & live commit reveal
+    for k in range(21):
+        u = (k + 1) / 21.0
+        if k == 4:
+            peak_shock_idx = len(raw_frames)
         render_frame(
             t,
             status_label="ACTIVE",
             mat_prog=1.0,
             aim_dy=target_aim_dy,
-            reticle_alpha=max(0.3, 1.0 - u * 0.65),
+            reticle_alpha=max(0.28, 1.0 - u * 0.72),
             bullet_prog=1.0,
-            beam_alpha=max(0.0, 1.0 - u * 2.2),
-            surge_t=0.25 + u * 0.95,
-            heatmap_alpha=min(1.0, 0.4 + u * 0.85),
-            hud_alpha=min(1.0, u * 1.4),
-            smoke_t=u * 0.42,
-            casing_t=0.52 + u * 0.65,
+            beam_alpha=max(0.0, 1.0 - u * 2.8),
+            shock_t=0.18 + u * 0.82,
+            heatmap_alpha=min(1.0, 0.25 + u * 1.1),
+            hud_alpha=min(1.0, u * 1.5),
+            smoke_t=u * 0.36,
+            casing_t=0.46 + u * 0.62,
             ms=75,
         )
         t += 0.075
 
-    # BEAT 4C [00:09.5-00:11.2]: Curling barrel smoke + TWEAKED POST-SHOT WINK & 4-pt star glint
-    for k in range(22):
-        u = (k + 1) / 22.0
-        # Wink runs cleanly across frames 3..17 while smoke curls — impossible to miss!
-        w_prog = (k - 3) / 14.0 if 3 <= k <= 17 else -1.0
-        render_frame(
+    # BEAT 4C [00:09.52-00:11.32]: Wide curling barrel smoke + BIG CLASSIC ANIME WINK FLASH
+    for k in range(24):
+        u = (k + 1) / 24.0
+        w_prog = (k - 2) / 16.0 if 2 <= k <= 18 else -1.0
+        if k == 10:
+            peak_wink_idx = len(raw_frames)
+        fr = render_frame(
             t,
             status_label="ACTIVE",
             mat_prog=1.0,
             aim_dy=target_aim_dy,
-            reticle_alpha=0.28,
+            reticle_alpha=0.26,
             heatmap_alpha=1.0,
             hud_alpha=1.0,
-            smoke_t=0.42 + u * 1.05,
+            smoke_t=0.36 + u * 1.15,
             wink_prog=w_prog,
             ms=75,
         )
+        if k == 10:
+            debug_wink_frame = fr
         t += 0.075
 
-    # BEAT 5A [00:11.2-00:13.2]: Crisp readable hold on real live stats & heatmap
-    render_frame(
-        t,
-        status_label="ACTIVE",
-        mat_prog=1.0,
-        aim_dy=target_aim_dy,
-        reticle_alpha=0.24,
-        heatmap_alpha=1.0,
-        hud_alpha=1.0,
-        ms=2000,
-    )
-    t += 2.0
+    # BEAT 5A [00:11.32-00:13.4]: Live breathing readable hold on real stats & heatmap
+    for k in range(16):
+        u = k / 15.0
+        render_frame(
+            t,
+            status_label="ACTIVE",
+            mat_prog=1.0,
+            aim_dy=target_aim_dy,
+            reticle_alpha=0.26,
+            heatmap_alpha=1.0,
+            hold_pulse=u * math.pi,
+            hud_alpha=1.0,
+            ms=130,
+        )
+        t += 0.130
 
-    # BEAT 5B [00:13.2-00:14.2]: Smooth fade & clean pixel dissolve back to dim surface
+    # BEAT 5B [00:13.4-00:14.4]: Smooth fade & clean pixel dissolve back to dim surface
     for k in range(14):
         rem = 1.0 - (k + 1) / 14.0
         render_frame(
@@ -738,7 +892,7 @@ def main():
             status_label="STANDBY",
             mat_prog=rem,
             aim_dy=target_aim_dy,
-            reticle_alpha=0.24 * rem,
+            reticle_alpha=0.26 * rem,
             heatmap_alpha=rem,
             hud_alpha=rem,
             ms=70,
@@ -748,8 +902,21 @@ def main():
     # Hold 0.4s on clean dark frame for a crisp loop seam
     render_frame(t, status_label="STANDBY", ms=400)
 
-    # Shared 256-color master palette sampled across every animation beat
-    sample_idxs = np.linspace(0, len(raw_frames) - 1, 14, dtype=int)
+    # Save zoomed side-by-side face verification image on local runs only
+    if not TOKEN and debug_clean_frame is not None and debug_wink_frame is not None:
+        gx = SPR_X0 + eye_lx
+        gy = SPR_Y0 + eye_ly + int(round(target_aim_dy))
+        box = (max(0, gx - 34), max(0, gy - 32), min(W, gx + 40), min(H, gy + 28))
+        c1 = debug_clean_frame.crop(box).resize(((box[2] - box[0]) * 6, (box[3] - box[1]) * 6), Image.Resampling.NEAREST)
+        c2 = debug_wink_frame.crop(box).resize(((box[2] - box[0]) * 6, (box[3] - box[1]) * 6), Image.Resampling.NEAREST)
+        dbg = Image.new("RGB", (c1.width + c2.width + 6, c1.height), (255, 255, 255))
+        dbg.paste(c1, (0, 0))
+        dbg.paste(c2, (c1.width + 6, 0))
+        dbg.save("debug_wink.png")
+        print("Saved debug_wink.png (6x zoomed before/after wink check — do not commit).")
+
+    # Shared 256-color master palette explicitly including peak shockwave & anime wink frames
+    sample_idxs = sorted(set(list(np.linspace(0, len(raw_frames) - 1, 14, dtype=int)) + [peak_shock_idx, peak_wink_idx]))
     strip = np.vstack([raw_frames[idx] for idx in sample_idxs])
     master_palette = Image.fromarray(strip, mode="RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE)
 
