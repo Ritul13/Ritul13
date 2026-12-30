@@ -208,12 +208,19 @@ def build_base_canvas():
         draw.line([(cx, cy), (cx + dx, cy)], fill=SOLAR_ORANGE, width=1)
         draw.line([(cx, cy), (cx, cy + dy)], fill=SOLAR_ORANGE, width=1)
 
-    # Top-left header tab
-    draw.rectangle([30, 44, 558, 86], fill=(24, 11, 12), outline=BORDER_EMBER, width=2)
-    draw_pixel_text(draw, 46, 58, "OPTION 03 // TARGET LOCK PRECISION CANNON", GOLD_BRIGHT, scale=2)
+    # Chamfered tactical top-left header tab
+    tab_pts = [(30, 44), (492, 44), (504, 56), (504, 86), (30, 86)]
+    draw.polygon(tab_pts, fill=(24, 11, 12), outline=BORDER_EMBER)
+    draw.line([(31, 45), (491, 45), (503, 57), (503, 85), (31, 85), (31, 45)], fill=BORDER_EMBER, width=2)
+    draw.rectangle([35, 51, 39, 79], fill=SOLAR_ORANGE)
+    draw.line([(46, 81), (494, 81)], fill=BORDER_DIM, width=1)
+    draw.line([(510, 67), (718, 67)], fill=BORDER_DIM, width=1)
+    draw.rectangle([510, 65, 514, 69], fill=BORDER_EMBER)
+    draw_pixel_text(draw, 48, 58, "TARGET LOCK // LIVE CONTRIBUTION HUD", GOLD_BRIGHT, scale=2)
 
-    # Subtitle handle
-    draw_pixel_text(draw, 46, 98, "RITUL13 // 6REBEL SINNER9", SOLAR_ORANGE, scale=2)
+    # Subtitle handle with glowing ember marker
+    draw.rectangle([35, 102, 41, 108], fill=MAGMA_CRIMSON, outline=SOLAR_ORANGE)
+    draw_pixel_text(draw, 48, 98, "RITUL13 // 6REBEL SINNER9", SOLAR_ORANGE, scale=2)
     return img
 
 
