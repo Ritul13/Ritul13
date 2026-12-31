@@ -6,17 +6,46 @@
     </linearGradient>
     <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#FF6A1A" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#FFD56B" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#FFD56B" stop-opacity="0.09"/>
       <stop offset="100%" stop-color="#FF6A1A" stop-opacity="0"/>
     </linearGradient>
     <clipPath id="clipA"><rect x="14" y="10" width="772" height="134" rx="8"/></clipPath>
     <style>
-      @keyframes popIn { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: translateY(0); } }
-      @keyframes pulseLed { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes rackShell { 0%, 100% { stroke: #6F251C; } 8%, 18% { stroke: #FF8A34; } 28% { stroke: #6F251C; } }
+      @keyframes rackLip { 0%, 100% { stroke: #B84222; opacity: 0.72; } 8%, 18% { stroke: #FFD56B; opacity: 1; } 28% { stroke: #B84222; opacity: 0.72; } }
+      @keyframes cellWave { 0%, 55%, 100% { opacity: 0.78; } 18% { opacity: 1; } 32% { opacity: 0.42; } }
+      @keyframes pulseLed { 0%, 100% { opacity: 0.96; } 50% { opacity: 0.36; } }
       @keyframes scanX { 0% { transform: translateX(-180px); } 100% { transform: translateX(920px); } }
-      .cart { opacity: 0; animation: popIn 0.5s ease-out forwards; }
-      .led { animation: pulseLed 2.4s ease-in-out infinite; }
-      .beam { animation: scanX 5.5s linear infinite; }
+      @keyframes pyTop { 0%, 100% { transform: translate(0px, 0px); } 50% { transform: translate(0px, -1px); } }
+      @keyframes pyBot { 0%, 100% { transform: translate(0px, 0px); } 50% { transform: translate(0px, 1px); } }
+      @keyframes pyEyeA { 0%, 45% { fill: #120B0C; } 50%, 60% { fill: #FFF8E0; } 65%, 100% { fill: #120B0C; } }
+      @keyframes pyEyeB { 0%, 82% { fill: #120B0C; } 86%, 94% { fill: #FFF8E0; } 100% { fill: #120B0C; } }
+      @keyframes archGlow { 0%, 100% { fill: #E65C1C; } 50% { fill: #FF8D33; } }
+      @keyframes archSpark { 0% { transform: translate(0px, 0px); opacity: 0; } 18% { opacity: 0.95; } 72% { transform: translate(5px, -12px); opacity: 0.85; } 100% { transform: translate(5px, -14px); opacity: 0; } }
+      @keyframes bashCur { 0%, 52% { opacity: 1; } 53%, 100% { opacity: 0; } }
+      @keyframes bashChev { 0%, 76%, 100% { transform: translateX(0px); } 82%, 88% { transform: translateX(1.3px); } }
+      @keyframes sqlRing1 { 0%, 18% { fill: #FFF2CE; } 30%, 100% { fill: #E0A84E; } }
+      @keyframes sqlRing2 { 0%, 26% { stroke: #C9521E; } 38%, 54% { stroke: #FFD56B; } 68%, 100% { stroke: #C9521E; } }
+      @keyframes sqlRing3 { 0%, 54% { stroke: #A86B32; } 66%, 82% { stroke: #FFF2CE; } 94%, 100% { stroke: #A86B32; } }
+      @keyframes gitPacket { 0% { transform: translate(0px, 0px); opacity: 0.2; } 15% { transform: translate(0px, 0px); opacity: 1; } 46% { transform: translate(0px, -6px); opacity: 1; } 62% { transform: translate(0px, 0px); opacity: 0.8; } 88% { transform: translate(4px, -3px); opacity: 1; } 100% { transform: translate(4px, -3px); opacity: 0; } }
+
+      .tile-shell { animation: rackShell 10s ease-in-out infinite; }
+      .tile-lip { animation: rackLip 10s ease-in-out infinite; }
+      .ecell { animation: cellWave 8s ease-in-out infinite; }
+      .led { animation: pulseLed 3.2s ease-in-out infinite; }
+      .beam { animation: scanX 9s linear infinite; }
+      .py-top { animation: pyTop 6s ease-in-out infinite; }
+      .py-bot { animation: pyBot 6s ease-in-out infinite; }
+      .py-eye-a { animation: pyEyeA 6.4s ease-in-out infinite; }
+      .py-eye-b { animation: pyEyeB 6.4s ease-in-out infinite; }
+      .arch-peak { animation: archGlow 5.5s ease-in-out infinite; }
+      .arch-spark { animation: archSpark 7s ease-in-out infinite; }
+      .bash-cur { animation: bashCur 1.4s step-end infinite; }
+      .bash-chev { animation: bashChev 6s ease-in-out infinite; }
+      .sql-t1 { animation: sqlRing1 5.4s ease-in-out infinite; }
+      .sql-t2 { animation: sqlRing2 5.4s ease-in-out infinite; }
+      .sql-t3 { animation: sqlRing3 5.4s ease-in-out infinite; }
+      .git-pkt { animation: gitPacket 6.5s ease-in-out infinite; }
     </style>
   </defs>
   <rect width="800" height="154" fill="url(#bgA)" rx="10"/>
@@ -27,69 +56,69 @@
   <text x="770" y="34" text-anchor="end" fill="#A86B5E" font-size="10" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">LS ~/ARSENAL [5 LOADED]</text>
   <line x1="26" y1="43" x2="774" y2="43" stroke="#3B1816" stroke-width="1"/>
   
-        <g class="cart" style="animation-delay:0.00s">
-          <polygon points="34,50 168,50 168,128 160,136 26,136 26,58" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="36" y1="51" x2="72" y2="51" stroke="#FF6A1A" stroke-width="2"/>
-          <rect x="43" y="64" width="11" height="8" rx="3" fill="#FFD56B"/><rect x="40" y="70" width="11" height="8" rx="3" fill="#FF6A1A"/><rect x="45" y="66" width="2" height="2" fill="#120B0C"/><rect x="47" y="74" width="2" height="2" fill="#120B0C"/>
+        <g>
+          <polygon class="tile-shell" points="34,50 168,50 168,128 160,136 26,136 26,58" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:0.00s"/>
+          <line class="tile-lip" x1="36" y1="51" x2="80" y2="51" stroke="#FF6A1A" stroke-width="2" style="animation-delay:0.00s"/>
+          <g class="py-top"><rect x="43" y="64" width="11" height="8" rx="3" fill="#FFD56B"/><rect class="py-eye-a" x="45" y="66" width="2" height="2" fill="#120B0C"/></g><g class="py-bot"><rect x="40" y="70" width="11" height="8" rx="3" fill="#FF6A1A"/><rect class="py-eye-b" x="47" y="74" width="2" height="2" fill="#120B0C"/></g>
           <text x="61" y="72" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">PYTHON</text>
           <text x="61" y="85" fill="#B8897A" font-size="8.5" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">DATA // CORE</text>
           <text x="36" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">[</text>
-          <rect x="40" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="54" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="68" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="82" y="98" width="10" height="7" rx="1" fill="#FFD56B"/><rect x="96" y="98" width="10" height="7" rx="1" fill="#FFD56B"/>
+          <rect class="ecell" x="40" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.00s"/><rect class="ecell" x="54" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.22s"/><rect class="ecell" x="68" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.44s"/><rect class="ecell" x="82" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:0.66s"/><rect class="ecell" x="96" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:0.88s"/>
           <text x="110" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">]</text>
           <line x1="36" y1="114" x2="158" y2="114" stroke="#351618" stroke-width="1"/>
           <circle cx="42" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.00s"/>
           <text x="51" y="128.5" fill="#5CE08A" font-size="9" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">READY</text>
         </g>
-        <g class="cart" style="animation-delay:0.14s">
-          <polygon points="186,50 320,50 320,128 312,136 178,136 178,58" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="188" y1="51" x2="224" y2="51" stroke="#FF6A1A" stroke-width="2"/>
-          <polygon points="199,63 207,79 202,79 199,73 196,79 191,79" fill="#FF6A1A"/><polygon points="199,66 201,71 197,71" fill="#FFD56B"/>
+        <g>
+          <polygon class="tile-shell" points="186,50 320,50 320,128 312,136 178,136 178,58" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:2.00s"/>
+          <line class="tile-lip" x1="188" y1="51" x2="232" y2="51" stroke="#FF6A1A" stroke-width="2" style="animation-delay:2.00s"/>
+          <polygon class="arch-peak" points="199,63 207,79 202,79 199,73 196,79 191,79" fill="#FF6A1A"/><polygon points="199,66 201,71 197,71" fill="#FFD56B"/><circle class="arch-spark" cx="194" cy="77" r="1.4" fill="#FFF2CE"/>
           <text x="213" y="72" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">ARCH LINUX</text>
           <text x="213" y="85" fill="#B8897A" font-size="8.5" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">OS // DAILY</text>
           <text x="188" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">[</text>
-          <rect x="192" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="206" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="220" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="234" y="98" width="10" height="7" rx="1" fill="#FFD56B"/><rect x="248" y="98" width="10" height="7" rx="1" fill="#FFD56B"/>
+          <rect class="ecell" x="192" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.55s"/><rect class="ecell" x="206" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.77s"/><rect class="ecell" x="220" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:0.99s"/><rect class="ecell" x="234" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:1.21s"/><rect class="ecell" x="248" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:1.43s"/>
           <text x="262" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">]</text>
           <line x1="188" y1="114" x2="310" y2="114" stroke="#351618" stroke-width="1"/>
-          <circle cx="194" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.14s"/>
+          <circle cx="194" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.45s"/>
           <text x="203" y="128.5" fill="#5CE08A" font-size="9" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">ACTIVE</text>
         </g>
-        <g class="cart" style="animation-delay:0.28s">
-          <polygon points="338,50 472,50 472,128 464,136 330,136 330,58" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="340" y1="51" x2="376" y2="51" stroke="#FF6A1A" stroke-width="2"/>
-          <rect x="343" y="64" width="16" height="14" rx="2" fill="none" stroke="#FFD56B" stroke-width="1.5"/><polyline points="346,68 350,71 346,74" fill="none" stroke="#FF6A1A" stroke-width="1.8"/><line x1="351" y1="74" x2="356" y2="74" stroke="#FFD56B" stroke-width="1.8"/>
+        <g>
+          <polygon class="tile-shell" points="338,50 472,50 472,128 464,136 330,136 330,58" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:4.00s"/>
+          <line class="tile-lip" x1="340" y1="51" x2="384" y2="51" stroke="#FF6A1A" stroke-width="2" style="animation-delay:4.00s"/>
+          <rect x="343" y="64" width="16" height="14" rx="2" fill="none" stroke="#FFD56B" stroke-width="1.5"/><polyline class="bash-chev" points="346,68 350,71 346,74" fill="none" stroke="#FF6A1A" stroke-width="1.8"/><line class="bash-cur" x1="351" y1="74" x2="356" y2="74" stroke="#FFD56B" stroke-width="1.8"/>
           <text x="365" y="72" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">GNU BASH</text>
           <text x="365" y="85" fill="#B8897A" font-size="8.5" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">SHELL // OPS</text>
           <text x="340" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">[</text>
-          <rect x="344" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="358" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="372" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="386" y="98" width="10" height="7" rx="1" fill="#FFD56B"/><rect x="400" y="98" width="10" height="7" rx="1" fill="#2D1618"/>
+          <rect class="ecell" x="344" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:1.10s"/><rect class="ecell" x="358" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:1.32s"/><rect class="ecell" x="372" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:1.54s"/><rect class="ecell" x="386" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:1.76s"/><rect x="400" y="98" width="10" height="7" rx="1" fill="#2A1416"/>
           <text x="414" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">]</text>
           <line x1="340" y1="114" x2="462" y2="114" stroke="#351618" stroke-width="1"/>
-          <circle cx="346" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.28s"/>
+          <circle cx="346" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.90s"/>
           <text x="355" y="128.5" fill="#5CE08A" font-size="9" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">MOUNTED</text>
         </g>
-        <g class="cart" style="animation-delay:0.42s">
-          <polygon points="490,50 624,50 624,128 616,136 482,136 482,58" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="492" y1="51" x2="528" y2="51" stroke="#FF6A1A" stroke-width="2"/>
-          <ellipse cx="503" cy="66" rx="7" ry="2.6" fill="#FFD56B"/><path d="M496,66 v9 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-9" fill="none" stroke="#FF6A1A" stroke-width="1.5"/><path d="M496,70.5 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6" fill="none" stroke="#FFD56B" stroke-width="1.2"/>
+        <g>
+          <polygon class="tile-shell" points="490,50 624,50 624,128 616,136 482,136 482,58" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:6.00s"/>
+          <line class="tile-lip" x1="492" y1="51" x2="536" y2="51" stroke="#FF6A1A" stroke-width="2" style="animation-delay:6.00s"/>
+          <ellipse class="sql-t1" cx="503" cy="66" rx="7" ry="2.6" fill="#FFD56B"/><path class="sql-t2" d="M496,66 v4.5 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-4.5" fill="none" stroke="#FF6A1A" stroke-width="1.5"/><path class="sql-t3" d="M496,70.5 v4.5 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-4.5" fill="none" stroke="#FFD56B" stroke-width="1.4"/>
           <text x="517" y="72" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">SQL</text>
           <text x="517" y="85" fill="#B8897A" font-size="8.5" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">DB // QUERY</text>
           <text x="492" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">[</text>
-          <rect x="496" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="510" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="524" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="538" y="98" width="10" height="7" rx="1" fill="#FFD56B"/><rect x="552" y="98" width="10" height="7" rx="1" fill="#2D1618"/>
+          <rect class="ecell" x="496" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:1.65s"/><rect class="ecell" x="510" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:1.87s"/><rect class="ecell" x="524" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:2.09s"/><rect class="ecell" x="538" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:2.31s"/><rect x="552" y="98" width="10" height="7" rx="1" fill="#2A1416"/>
           <text x="566" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">]</text>
           <line x1="492" y1="114" x2="614" y2="114" stroke="#351618" stroke-width="1"/>
-          <circle cx="498" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:0.42s"/>
+          <circle cx="498" cy="125" r="3" fill="#5CE08A" class="led" style="animation-delay:1.35s"/>
           <text x="507" y="128.5" fill="#5CE08A" font-size="9" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">ONLINE</text>
         </g>
-        <g class="cart" style="animation-delay:0.56s">
-          <polygon points="642,50 776,50 776,128 768,136 634,136 634,58" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="644" y1="51" x2="680" y2="51" stroke="#FF6A1A" stroke-width="2"/>
-          <polygon points="655,63 663,71 655,79 647,71" fill="#C92822" stroke="#FF6A1A" stroke-width="1.2"/><circle cx="655" cy="68" r="1.7" fill="#FFD56B"/><circle cx="655" cy="74" r="1.7" fill="#FFD56B"/><circle cx="659" cy="71" r="1.5" fill="#FFF8E0"/><line x1="655" y1="68" x2="655" y2="74" stroke="#FFD56B" stroke-width="1.2"/>
+        <g>
+          <polygon class="tile-shell" points="642,50 776,50 776,128 768,136 634,136 634,58" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:8.00s"/>
+          <line class="tile-lip" x1="644" y1="51" x2="688" y2="51" stroke="#FF6A1A" stroke-width="2" style="animation-delay:8.00s"/>
+          <polygon points="655,63 663,71 655,79 647,71" fill="#8E1F1B" stroke="#FF6A1A" stroke-width="1.2"/><line x1="655" y1="68" x2="655" y2="74" stroke="#FFD56B" stroke-width="1.2"/><line x1="655" y1="74" x2="659" y2="71" stroke="#FF9A3C" stroke-width="1.0"/><circle cx="655" cy="68" r="1.6" fill="#FFD56B"/><circle cx="655" cy="74" r="1.6" fill="#FFD56B"/><circle cx="659" cy="71" r="1.5" fill="#FFD56B"/><circle class="git-pkt" cx="655" cy="74" r="1.6" fill="#FFF8E0"/>
           <text x="669" y="72" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">GIT</text>
           <text x="669" y="85" fill="#B8897A" font-size="8.5" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">VC // COMMITS</text>
           <text x="644" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">[</text>
-          <rect x="648" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="662" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="676" y="98" width="10" height="7" rx="1" fill="#FF6A1A"/><rect x="690" y="98" width="10" height="7" rx="1" fill="#FFD56B"/><rect x="704" y="98" width="10" height="7" rx="1" fill="#FFD56B"/>
+          <rect class="ecell" x="648" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:2.20s"/><rect class="ecell" x="662" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:2.42s"/><rect class="ecell" x="676" y="98" width="10" height="7" rx="1" fill="#FF6A1A" style="animation-delay:2.64s"/><rect class="ecell" x="690" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:2.86s"/><rect class="ecell" x="704" y="98" width="10" height="7" rx="1" fill="#FFD56B" style="animation-delay:3.08s"/>
           <text x="718" y="105" fill="#8F3B2E" font-size="9" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">]</text>
           <line x1="644" y1="114" x2="766" y2="114" stroke="#351618" stroke-width="1"/>
-          <circle cx="650" cy="125" r="3" fill="#FF6A1A" class="led" style="animation-delay:0.56s"/>
+          <circle cx="650" cy="125" r="3" fill="#FF6A1A" class="led" style="animation-delay:1.80s"/>
           <text x="659" y="128.5" fill="#FF6A1A" font-size="9" font-weight="700" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">PUSHED</text>
         </g>
   <g clip-path="url(#clipA)">
