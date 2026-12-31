@@ -3,6 +3,9 @@
     <td width="36%" align="center" valign="middle">
       <img src="./avatar_pixel.gif" alt="Ritul13 pixel avatar" width="230" />
     </td>
+    <p align="center">
+  <img src="avatar_pixel.gif" width="260" alt="Cyber Deserter Avatar" /><img src="banner_animated.gif" width="540" alt="6REBEL SINNER9 Banner" />
+</p>
     <td width="64%" valign="middle">
      <img src="./banner_animated.gif" alt="6Rebel Sinner9 banner" width="100%" />
 <pre>
