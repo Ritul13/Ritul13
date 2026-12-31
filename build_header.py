@@ -557,7 +557,7 @@ def render_electric_guard_sprite(feats, charge_u, t_global, pulse_boost=0.0, gli
         lick2 = 0.5 + 0.5 * np.cos(u_map * 29.0 + s_perp * 0.16 - t_global * 27.0)
         flame_mod = (0.68 + 0.58 * (lick * 0.65 + lick2 * 0.35))
         fm = (flames * active)[:, :, None]
-        rgb = rgb * (1.0 - fm * 0.30) + rgb * (fm * flame_mod * 0.55)
+        rgb = rgb * (1.0 - fm * 0.30) + rgb * (fm * flame_mod[:, :, None] * 0.55)
         rgb += (flames * active * ((lick * lick2) ** 1.8) * (0.55 + 0.45 * pulse_boost))[:, :, None] * np.array([195.0, 115.0, 28.0])[None, None, :]
 
         # Dynamic flickering on lower native chest bolts
