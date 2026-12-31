@@ -30,8 +30,9 @@ jobs:
       - name: Verify base sprite assets exist
         run: |
           test -f trigun_base.png || { echo "Missing trigun_base.png"; exit 1; }
-          test -f goblin_sheet.png || { echo "Missing goblin_sheet.png"; exit 1; }
-          test -f goblin_sheet_2.png || { echo "Missing goblin_sheet_2.png"; exit 1; }
+          test -f goblin_v3_sheet1.png || { echo "Missing goblin_v3_sheet1.png"; exit 1; }
+          test -f goblin_v3_sheet2.png || { echo "Missing goblin_v3_sheet2.png"; exit 1; }
+          test -f goblin_v3_bolt_b.png || { echo "Missing goblin_v3_bolt_b.png"; exit 1; }
 
       - name: Generate live Trigun HUD, Goblin Heist & Magma Terminal Suite
         env:

@@ -1,5 +1,6 @@
 import html
 import json
+import math
 import os
 import urllib.request
 from pathlib import Path
@@ -18,7 +19,6 @@ TIER_COLORS = [
 
 
 def fetch_language_percentages(username, token):
-    """Fetch real language byte ratios across owned non-fork repos via GitHub GraphQL."""
     if not token:
         print("No GITHUB_TOKEN found — using preview language matrix (72/18/6/4).")
         return [("PYTHON", 72), ("HTML/CSS", 18), ("BASH", 6), ("SQL", 4)], 6
@@ -88,8 +88,33 @@ def fetch_language_percentages(username, token):
     return result, repo_count
 
 
+def hex_lerp(h1, h2, t):
+    t = max(0.0, min(1.0, t))
+    c1 = tuple(int(h1[i:i + 2], 16) for i in (1, 3, 5))
+    c2 = tuple(int(h2[i:i + 2], 16) for i in (1, 3, 5))
+    out = tuple(int(round(c1[i] + (c2[i] - c1[i]) * t)) for i in range(3))
+    return f"#{out[0]:02X}{out[1]:02X}{out[2]:02X}"
+
+
+def magma_gradient(u):
+    stops = [
+        (0.00, "#1D0F11"),
+        (0.24, "#5E1716"),
+        (0.48, "#C92822"),
+        (0.70, "#FF6A1A"),
+        (0.88, "#FFD56B"),
+        (1.00, "#FFF2CE"),
+    ]
+    u = max(0.0, min(1.0, u))
+    for i in range(len(stops) - 1):
+        p0, c0 = stops[i]
+        p1, c1 = stops[i + 1]
+        if u <= p1:
+            return hex_lerp(c0, c1, (u - p0) / max(p1 - p0, 1e-6))
+    return stops[-1][1]
+
+
 def build_arsenal_svg():
-    """Module 1: Tactical Arsenal // CLI Loadout Cartridges (800x154)."""
     items = [
         ("PYTHON",     "DATA // CORE",  5, "READY",   "#5CE08A", "py"),
         ("ARCH LINUX", "OS // DAILY",   5, "ACTIVE",  "#5CE08A", "arch"),
@@ -101,34 +126,41 @@ def build_arsenal_svg():
     def icon_svg(kind, x, y):
         if kind == "py":
             return (
+                f'<g class="py-top">'
                 f'<rect x="{x+5}" y="{y+2}" width="11" height="8" rx="3" fill="#FFD56B"/>'
+                f'<rect class="py-eye-a" x="{x+7}" y="{y+4}" width="2" height="2" fill="#120B0C"/>'
+                f'</g>'
+                f'<g class="py-bot">'
                 f'<rect x="{x+2}" y="{y+8}" width="11" height="8" rx="3" fill="#FF6A1A"/>'
-                f'<rect x="{x+7}" y="{y+4}" width="2" height="2" fill="#120B0C"/>'
-                f'<rect x="{x+9}" y="{y+12}" width="2" height="2" fill="#120B0C"/>'
+                f'<rect class="py-eye-b" x="{x+9}" y="{y+12}" width="2" height="2" fill="#120B0C"/>'
+                f'</g>'
             )
         if kind == "arch":
             return (
-                f'<polygon points="{x+9},{y+1} {x+17},{y+17} {x+12},{y+17} {x+9},{y+11} {x+6},{y+17} {x+1},{y+17}" fill="#FF6A1A"/>'
+                f'<polygon class="arch-peak" points="{x+9},{y+1} {x+17},{y+17} {x+12},{y+17} {x+9},{y+11} {x+6},{y+17} {x+1},{y+17}" fill="#FF6A1A"/>'
                 f'<polygon points="{x+9},{y+4} {x+11},{y+9} {x+7},{y+9}" fill="#FFD56B"/>'
+                f'<circle class="arch-spark" cx="{x+4}" cy="{y+15}" r="1.4" fill="#FFF2CE"/>'
             )
         if kind == "bash":
             return (
                 f'<rect x="{x+1}" y="{y+2}" width="16" height="14" rx="2" fill="none" stroke="#FFD56B" stroke-width="1.5"/>'
-                f'<polyline points="{x+4},{y+6} {x+8},{y+9} {x+4},{y+12}" fill="none" stroke="#FF6A1A" stroke-width="1.8"/>'
-                f'<line x1="{x+9}" y1="{y+12}" x2="{x+14}" y2="{y+12}" stroke="#FFD56B" stroke-width="1.8"/>'
+                f'<polyline class="bash-chev" points="{x+4},{y+6} {x+8},{y+9} {x+4},{y+12}" fill="none" stroke="#FF6A1A" stroke-width="1.8"/>'
+                f'<line class="bash-cur" x1="{x+9}" y1="{y+12}" x2="{x+14}" y2="{y+12}" stroke="#FFD56B" stroke-width="1.8"/>'
             )
         if kind == "sql":
             return (
-                f'<ellipse cx="{x+9}" cy="{y+4}" rx="7" ry="2.6" fill="#FFD56B"/>'
-                f'<path d="M{x+2},{y+4} v9 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-9" fill="none" stroke="#FF6A1A" stroke-width="1.5"/>'
-                f'<path d="M{x+2},{y+8.5} c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6" fill="none" stroke="#FFD56B" stroke-width="1.2"/>'
+                f'<ellipse class="sql-t1" cx="{x+9}" cy="{y+4}" rx="7" ry="2.6" fill="#FFD56B"/>'
+                f'<path class="sql-t2" d="M{x+2},{y+4} v4.5 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-4.5" fill="none" stroke="#FF6A1A" stroke-width="1.5"/>'
+                f'<path class="sql-t3" d="M{x+2},{y+8.5} v4.5 c0,1.5 3.1,2.6 7,2.6 s7,-1.1 7,-2.6 v-4.5" fill="none" stroke="#FFD56B" stroke-width="1.4"/>'
             )
         return (
-            f'<polygon points="{x+9},{y+1} {x+17},{y+9} {x+9},{y+17} {x+1},{y+9}" fill="#C92822" stroke="#FF6A1A" stroke-width="1.2"/>'
-            f'<circle cx="{x+9}" cy="{y+6}" r="1.7" fill="#FFD56B"/>'
-            f'<circle cx="{x+9}" cy="{y+12}" r="1.7" fill="#FFD56B"/>'
-            f'<circle cx="{x+13}" cy="{y+9}" r="1.5" fill="#FFF8E0"/>'
+            f'<polygon points="{x+9},{y+1} {x+17},{y+9} {x+9},{y+17} {x+1},{y+9}" fill="#8E1F1B" stroke="#FF6A1A" stroke-width="1.2"/>'
             f'<line x1="{x+9}" y1="{y+6}" x2="{x+9}" y2="{y+12}" stroke="#FFD56B" stroke-width="1.2"/>'
+            f'<line x1="{x+9}" y1="{y+12}" x2="{x+13}" y2="{y+9}" stroke="#FF9A3C" stroke-width="1.0"/>'
+            f'<circle cx="{x+9}" cy="{y+6}" r="1.6" fill="#FFD56B"/>'
+            f'<circle cx="{x+9}" cy="{y+12}" r="1.6" fill="#FFD56B"/>'
+            f'<circle cx="{x+13}" cy="{y+9}" r="1.5" fill="#FFD56B"/>'
+            f'<circle class="git-pkt" cx="{x+9}" cy="{y+12}" r="1.6" fill="#FFF8E0"/>'
         )
 
     cards = []
@@ -136,18 +168,27 @@ def build_arsenal_svg():
     for idx, (name, role, level, status, dot_col, kind) in enumerate(items):
         cx = x0 + idx * (cw + gap)
         cy = 50
-        delay = f"{idx * 0.14:.2f}s"
+        tile_delay = f"{idx * 2.0:.2f}s"
+        led_delay = f"{idx * 0.45:.2f}s"
         pts = f"{cx+8},{cy} {cx+cw},{cy} {cx+cw},{cy+78} {cx+cw-8},{cy+86} {cx},{cy+86} {cx},{cy+8}"
+
         bars = []
         for b in range(5):
             bx = cx + 14 + b * 14
             by = cy + 48
-            fill = "#FFD56B" if b < level and b >= 3 else ("#FF6A1A" if b < level else "#2D1618")
-            bars.append(f'<rect x="{bx}" y="{by}" width="10" height="7" rx="1" fill="{fill}"/>')
+            if b < level:
+                fill = "#FFD56B" if b >= 3 else "#FF6A1A"
+                cell_delay = f"{(idx * 0.55 + b * 0.22):.2f}s"
+                bars.append(
+                    f'<rect class="ecell" x="{bx}" y="{by}" width="10" height="7" rx="1" fill="{fill}" style="animation-delay:{cell_delay}"/>'
+                )
+            else:
+                bars.append(f'<rect x="{bx}" y="{by}" width="10" height="7" rx="1" fill="#2A1416"/>')
+
         cards.append(f"""
-        <g class="cart" style="animation-delay:{delay}">
-          <polygon points="{pts}" fill="#170E10" stroke="#7E2A20" stroke-width="1.4"/>
-          <line x1="{cx+10}" y1="{cy+1}" x2="{cx+46}" y2="{cy+1}" stroke="#FF6A1A" stroke-width="2"/>
+        <g>
+          <polygon class="tile-shell" points="{pts}" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:{tile_delay}"/>
+          <line class="tile-lip" x1="{cx+10}" y1="{cy+1}" x2="{cx+54}" y2="{cy+1}" stroke="#FF6A1A" stroke-width="2" style="animation-delay:{tile_delay}"/>
           {icon_svg(kind, cx + 12, cy + 12)}
           <text x="{cx+35}" y="{cy+22}" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">{html.escape(name)}</text>
           <text x="{cx+35}" y="{cy+35}" fill="#B8897A" font-size="8.5" font-family="{MONO_FONT}">{html.escape(role)}</text>
@@ -155,7 +196,7 @@ def build_arsenal_svg():
           {''.join(bars)}
           <text x="{cx+84}" y="{cy+55}" fill="#8F3B2E" font-size="9" font-family="{MONO_FONT}">]</text>
           <line x1="{cx+10}" y1="{cy+64}" x2="{cx+cw-10}" y2="{cy+64}" stroke="#351618" stroke-width="1"/>
-          <circle cx="{cx+16}" cy="{cy+75}" r="3" fill="{dot_col}" class="led" style="animation-delay:{delay}"/>
+          <circle cx="{cx+16}" cy="{cy+75}" r="3" fill="{dot_col}" class="led" style="animation-delay:{led_delay}"/>
           <text x="{cx+25}" y="{cy+78.5}" fill="{dot_col}" font-size="9" font-weight="700" font-family="{MONO_FONT}">{html.escape(status)}</text>
         </g>""")
 
@@ -167,17 +208,46 @@ def build_arsenal_svg():
     </linearGradient>
     <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#FF6A1A" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#FFD56B" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#FFD56B" stop-opacity="0.09"/>
       <stop offset="100%" stop-color="#FF6A1A" stop-opacity="0"/>
     </linearGradient>
     <clipPath id="clipA"><rect x="14" y="10" width="772" height="134" rx="8"/></clipPath>
     <style>
-      @keyframes popIn {{ 0% {{ opacity: 0; transform: translateY(6px); }} 100% {{ opacity: 1; transform: translateY(0); }} }}
-      @keyframes pulseLed {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.35; }} }}
+      @keyframes rackShell {{ 0%, 100% {{ stroke: #6F251C; }} 8%, 18% {{ stroke: #FF8A34; }} 28% {{ stroke: #6F251C; }} }}
+      @keyframes rackLip {{ 0%, 100% {{ stroke: #B84222; opacity: 0.72; }} 8%, 18% {{ stroke: #FFD56B; opacity: 1; }} 28% {{ stroke: #B84222; opacity: 0.72; }} }}
+      @keyframes cellWave {{ 0%, 55%, 100% {{ opacity: 0.78; }} 18% {{ opacity: 1; }} 32% {{ opacity: 0.42; }} }}
+      @keyframes pulseLed {{ 0%, 100% {{ opacity: 0.96; }} 50% {{ opacity: 0.36; }} }}
       @keyframes scanX {{ 0% {{ transform: translateX(-180px); }} 100% {{ transform: translateX(920px); }} }}
-      .cart {{ opacity: 0; animation: popIn 0.5s ease-out forwards; }}
-      .led {{ animation: pulseLed 2.4s ease-in-out infinite; }}
-      .beam {{ animation: scanX 5.5s linear infinite; }}
+      @keyframes pyTop {{ 0%, 100% {{ transform: translate(0px, 0px); }} 50% {{ transform: translate(0px, -1px); }} }}
+      @keyframes pyBot {{ 0%, 100% {{ transform: translate(0px, 0px); }} 50% {{ transform: translate(0px, 1px); }} }}
+      @keyframes pyEyeA {{ 0%, 45% {{ fill: #120B0C; }} 50%, 60% {{ fill: #FFF8E0; }} 65%, 100% {{ fill: #120B0C; }} }}
+      @keyframes pyEyeB {{ 0%, 82% {{ fill: #120B0C; }} 86%, 94% {{ fill: #FFF8E0; }} 100% {{ fill: #120B0C; }} }}
+      @keyframes archGlow {{ 0%, 100% {{ fill: #E65C1C; }} 50% {{ fill: #FF8D33; }} }}
+      @keyframes archSpark {{ 0% {{ transform: translate(0px, 0px); opacity: 0; }} 18% {{ opacity: 0.95; }} 72% {{ transform: translate(5px, -12px); opacity: 0.85; }} 100% {{ transform: translate(5px, -14px); opacity: 0; }} }}
+      @keyframes bashCur {{ 0%, 52% {{ opacity: 1; }} 53%, 100% {{ opacity: 0; }} }}
+      @keyframes bashChev {{ 0%, 76%, 100% {{ transform: translateX(0px); }} 82%, 88% {{ transform: translateX(1.3px); }} }}
+      @keyframes sqlRing1 {{ 0%, 18% {{ fill: #FFF2CE; }} 30%, 100% {{ fill: #E0A84E; }} }}
+      @keyframes sqlRing2 {{ 0%, 26% {{ stroke: #C9521E; }} 38%, 54% {{ stroke: #FFD56B; }} 68%, 100% {{ stroke: #C9521E; }} }}
+      @keyframes sqlRing3 {{ 0%, 54% {{ stroke: #A86B32; }} 66%, 82% {{ stroke: #FFF2CE; }} 94%, 100% {{ stroke: #A86B32; }} }}
+      @keyframes gitPacket {{ 0% {{ transform: translate(0px, 0px); opacity: 0.2; }} 15% {{ transform: translate(0px, 0px); opacity: 1; }} 46% {{ transform: translate(0px, -6px); opacity: 1; }} 62% {{ transform: translate(0px, 0px); opacity: 0.8; }} 88% {{ transform: translate(4px, -3px); opacity: 1; }} 100% {{ transform: translate(4px, -3px); opacity: 0; }} }}
+
+      .tile-shell {{ animation: rackShell 10s ease-in-out infinite; }}
+      .tile-lip {{ animation: rackLip 10s ease-in-out infinite; }}
+      .ecell {{ animation: cellWave 8s ease-in-out infinite; }}
+      .led {{ animation: pulseLed 3.2s ease-in-out infinite; }}
+      .beam {{ animation: scanX 9s linear infinite; }}
+      .py-top {{ animation: pyTop 6s ease-in-out infinite; }}
+      .py-bot {{ animation: pyBot 6s ease-in-out infinite; }}
+      .py-eye-a {{ animation: pyEyeA 6.4s ease-in-out infinite; }}
+      .py-eye-b {{ animation: pyEyeB 6.4s ease-in-out infinite; }}
+      .arch-peak {{ animation: archGlow 5.5s ease-in-out infinite; }}
+      .arch-spark {{ animation: archSpark 7s ease-in-out infinite; }}
+      .bash-cur {{ animation: bashCur 1.4s step-end infinite; }}
+      .bash-chev {{ animation: bashChev 6s ease-in-out infinite; }}
+      .sql-t1 {{ animation: sqlRing1 5.4s ease-in-out infinite; }}
+      .sql-t2 {{ animation: sqlRing2 5.4s ease-in-out infinite; }}
+      .sql-t3 {{ animation: sqlRing3 5.4s ease-in-out infinite; }}
+      .git-pkt {{ animation: gitPacket 6.5s ease-in-out infinite; }}
     </style>
   </defs>
   <rect width="800" height="154" fill="url(#bgA)" rx="10"/>
@@ -198,28 +268,95 @@ def build_arsenal_svg():
 
 
 def build_language_matrix_svg(langs, repo_count):
-    """Module 2: 100-Node Pixel Waffle Matrix (25x4 = 100 squares, 1 sq = 1%)."""
-    nodes = []
+    live_nodes = []
     for tier_idx, (name, pct) in enumerate(langs):
         c_fill, c_stroke = TIER_COLORS[min(tier_idx, len(TIER_COLORS) - 1)]
         for _ in range(pct):
-            nodes.append((c_fill, c_stroke))
-    nodes = (nodes + [("#241214", "#481C18")] * 100)[:100]
+            live_nodes.append((c_fill, c_stroke))
+    live_nodes = (live_nodes + [("#241214", "#481C18")] * 100)[:100]
 
     COLS, ROWS = 25, 4
     CELL, GAP = 24, 5
     X0, Y0 = 38, 49
 
+    def eq_cell(col, row, phase):
+        h = 2.25 + 1.40 * math.sin(col * 0.46 - phase) + 0.50 * math.sin(col * 0.92 + phase * 1.3)
+        level = ROWS - row
+        if h >= level:
+            return {3: "#C92822", 2: "#FF6A1A", 1: "#FFAE42", 0: "#FFF2CE"}[row], "0.98"
+        if h >= level - 0.55:
+            return "#5A1715", "0.66"
+        return "#1D0F11", "0.34"
+
+    def bass_cell(col, row, ring_r):
+        d = abs(col - 12.0) / 12.0
+        closeness = max(0.0, 1.0 - abs(d - ring_r) / 0.30)
+        row_bias = (row / 3.0) * 0.25 + 0.75
+        u = min(1.0, closeness * row_bias)
+        if u > 0.14:
+            return magma_gradient(u), f"{0.45 + 0.53 * u:.2f}"
+        return "#1D0F11", "0.34"
+
+    kf_rules = []
     rects = []
-    for i, (fill, stroke) in enumerate(nodes):
+    for i in range(100):
         col = i // ROWS
         row = i % ROWS
         rx = X0 + col * (CELL + GAP)
         ry = Y0 + row * (CELL + GAP)
-        delay = f"{(col * 0.035 + row * 0.045):.3f}s"
+        live_fill, _ = live_nodes[i]
+
+        seed_val = (col * 17 + row * 31 + 7) % 13
+        if seed_val == 0:
+            b_fill, b_op = "#9E361E", "0.86"
+        elif seed_val in (3, 8):
+            b_fill, b_op = "#5E1816", "0.72"
+        else:
+            b_fill, b_op = "#1D0F11", "0.36"
+
+        p_col = col / 24.0
+        g24 = magma_gradient(max(0.0, min(1.0, 0.2 + 0.8 * math.sin((p_col * 1.4) * math.pi))))
+        g31 = magma_gradient(max(0.0, min(1.0, 0.18 + 0.82 * (0.5 + 0.5 * math.sin(p_col * 5.0 - 1.4)))))
+        g37 = magma_gradient(max(0.0, min(1.0, 0.22 + 0.78 * (0.5 + 0.5 * math.cos(p_col * 4.5 + row * 0.55)))))
+
+        e45, o45 = eq_cell(col, row, 0.2)
+        e52, o52 = eq_cell(col, row, 2.3)
+        e59, o59 = eq_cell(col, row, 4.4)
+
+        r66, ro66 = bass_cell(col, row, 0.06)
+        r72, ro72 = bass_cell(col, row, 0.54)
+        r77, ro77 = bass_cell(col, row, 0.96)
+
+        if row <= 1:
+            d96, do96 = "#231112", "0.44"
+        elif row == 2:
+            d96, do96 = "#561816", "0.62"
+        else:
+            d96, do96 = "#8A241A", "0.76"
+
+        kf_rules.append(
+            f"@keyframes m{i}{{"
+            f"0%{{fill:#1D0F11;opacity:.40}}"
+            f"9%{{fill:{b_fill};opacity:{b_op}}}"
+            f"16%{{fill:#1D0F11;opacity:.40}}"
+            f"24%{{fill:{g24};opacity:.90}}"
+            f"31%{{fill:{g31};opacity:.92}}"
+            f"37%{{fill:{g37};opacity:.94}}"
+            f"45%{{fill:{e45};opacity:{o45}}}"
+            f"52%{{fill:{e52};opacity:{o52}}}"
+            f"59%{{fill:{e59};opacity:{o59}}}"
+            f"66%{{fill:{r66};opacity:{ro66}}}"
+            f"72%{{fill:{r72};opacity:{ro72}}}"
+            f"77%{{fill:{r77};opacity:{ro77}}}"
+            f"84%,91%{{fill:{live_fill};opacity:.95}}"
+            f"96%{{fill:{d96};opacity:{do96}}}"
+            f"100%{{fill:#1D0F11;opacity:.40}}"
+            f"}}"
+        )
         rects.append(
-            f'<rect class="sq" x="{rx}" y="{ry}" width="{CELL}" height="{CELL}" rx="3" '
-            f'fill="{fill}" stroke="{stroke}" stroke-width="1.2" style="animation-delay:{delay}"/>'
+            f'<rect x="{rx}" y="{ry}" width="{CELL}" height="{CELL}" rx="3" '
+            f'fill="#1D0F11" stroke="#361617" stroke-width="1.1" '
+            f'style="animation:m{i} 12s ease-in-out infinite"/>'
         )
 
     legend = []
@@ -241,15 +378,14 @@ def build_language_matrix_svg(langs, repo_count):
       <stop offset="100%" stop-color="#1E0B0D"/>
     </linearGradient>
     <style>
-      @keyframes lit {{ 0% {{ opacity: 0.12; }} 60% {{ opacity: 1; }} 100% {{ opacity: 0.94; }} }}
-      .sq {{ opacity: 0.12; animation: lit 0.55s ease-out forwards; }}
+      {''.join(kf_rules)}
     </style>
   </defs>
   <rect width="800" height="196" fill="url(#bgL)" rx="10"/>
   <rect x="12" y="8" width="776" height="180" rx="8" fill="none" stroke="#541C17" stroke-width="1.5"/>
   <rect x="18" y="14" width="764" height="168" rx="6" fill="#120A0C" stroke="#943020" stroke-width="1.5"/>
   <rect x="26" y="22" width="4" height="16" fill="#FFD56B"/>
-  <text x="38" y="34" fill="#FFD56B" font-size="12.5" font-weight="700" letter-spacing="1" font-family="{MONO_FONT}">LANGUAGES // 100-NODE PIXEL MATRIX (1 SQ = 1%)</text>
+  <text x="38" y="34" fill="#FFD56B" font-size="12.5" font-weight="700" letter-spacing="1" font-family="{MONO_FONT}">LANGUAGES // 100-NODE MAGMA RIPPLE MATRIX (1 SQ = 1%)</text>
   <text x="770" y="34" text-anchor="end" fill="#FF6A1A" font-size="10" font-weight="700" font-family="{MONO_FONT}">LIVE TELEMETRY // {repo_count} PUBLIC REPOS</text>
   <line x1="26" y1="42" x2="774" y2="42" stroke="#3B1816" stroke-width="1"/>
   {''.join(rects)}
@@ -257,11 +393,11 @@ def build_language_matrix_svg(langs, repo_count):
 </svg>
 """
     Path("language_matrix.svg").write_text(svg)
-    print(f"Saved language_matrix.svg ({langs})")
+    size_kb = Path("language_matrix.svg").stat().st_size / 1024.0
+    print(f"Saved language_matrix.svg ({langs}, {size_kb:.1f} KB)")
 
 
 def build_footer_svg():
-    """Module 3: Animated $ git push origin main Magma Terminal Sign-Off (800x56)."""
     blocks = []
     n_blocks = 18
     bx0 = 352
