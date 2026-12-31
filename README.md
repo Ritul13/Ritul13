@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./avatar_pixel.gif?v=1798736811" width="260" alt="Cyber Deserter Avatar" /><img src="./banner_animated.gif?v=1798736811" width="540" alt="6REBEL SINNER9 Banner" />
+  <img src="./header_unified.gif?v=1798737710" width="800" alt="6REBEL SINNER9 Cyber Deserter Header" />
 </p>
 
 ### Contribution HUD
