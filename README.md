@@ -13,21 +13,21 @@
 ### Contribution HUD
 
 <p align="center">
-  <img src="./trigun_contrib.gif?v=1798727339" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
+  <img src="./trigun_contrib.gif?v=1798727685" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
 </p>
 
 <p align="center">
-  <img src="./goblin_heist.gif?v=1798727339" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
+  <img src="./goblin_heist.gif?v=1798727685" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
 </p>
 
 <p align="center">
-  <img src="./arsenal_loadout.svg?v=1798727339" alt="Tactical Arsenal CLI Loadout" width="800" />
+  <img src="./arsenal_loadout.svg?v=1798727685" alt="Tactical Arsenal CLI Loadout" width="800" />
 </p>
 
 <p align="center">
-  <img src="./language_matrix.svg?v=1798727339" alt="Live 100-Node Language Pixel Matrix" width="800" />
+  <img src="./language_matrix.svg?v=1798727685" alt="Live 100-Node Language Pixel Matrix" width="800" />
 </p>
 
 <p align="center">
-  <img src="./terminal_footer.svg?v=1798727339" alt="git push origin main" width="800" />
+  <img src="./terminal_footer.svg?v=1798727685" alt="git push origin main" width="800" />
 </p>
