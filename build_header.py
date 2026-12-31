@@ -13,7 +13,7 @@ BANNER_FALLBACK = "banner_clean.png"
 OUTPUT_PATH = "header_unified.gif"
 
 W, H = 800, 280
-TILE = 5  # 800x280 divides cleanly into 160x56 5x5 LED tiles
+TILE = 5  # 800x280 -> exact 160x56 5x5 LED tile matrix
 
 # Magma Wasteland + Electric Cyan-Edge HUD Palette
 OBSIDIAN = (10, 8, 10)
@@ -25,12 +25,12 @@ BORDER_DIM = (72, 26, 20)
 BORDER_EMBER = (146, 48, 30)
 MAGMA_CRIMSON = (216, 42, 34)
 SOLAR_ORANGE = (255, 106, 26)
-GOLD_BRIGHT = (255, 213, 107)
+GOLD_BRIGHT = (255, 218, 116)
 CYAN_EDGE = (56, 224, 255)
 ICE_WHITE = (228, 250, 255)
-TEXT_MUTED = (200, 170, 154)
+TEXT_MUTED = (206, 178, 162)
 
-# Crisp 5x7 micro-pixel font (kept off the 5x5 tile grout so taglines stay razor-sharp)
+# Crisp 5x7 micro-pixel font (off the 5px grout for razor-sharp taglines)
 FONT_5X7 = {
     "A": ["01110","10001","10001","11111","10001","10001","10001"],
     "B": ["11110","10001","10001","11110","10001","10001","11110"],
@@ -76,7 +76,7 @@ FONT_5X7 = {
 }
 
 
-def draw_pixel_text(draw, x, y, text, color, scale=1, letter_gap=2, align="left", shadow=None):
+def draw_pixel_text(draw, x, y, text, color, scale=1, letter_gap=2, align="left"):
     text = text.upper()
     char_w = (5 + letter_gap) * scale
     total_w = len(text) * char_w - letter_gap * scale
@@ -91,8 +91,6 @@ def draw_pixel_text(draw, x, y, text, color, scale=1, letter_gap=2, align="left"
             for c_i, bit in enumerate(row):
                 if bit == "1":
                     px, py = cx + c_i * scale, y + r_i * scale
-                    if shadow is not None:
-                        draw.rectangle([px + 1, py + 1, px + scale, py + scale], fill=shadow)
                     draw.rectangle([px, py, px + scale - 1, py + scale - 1], fill=color)
     return total_w
 
@@ -112,8 +110,13 @@ def lerp_color(c1, c2, t):
     return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
 
 
+def hash_f(n):
+    """Deterministic pseudo-random float in [-1, 1] for crisp erratic lightning snapping."""
+    x = math.sin(n * 127.1 + 311.7) * 43758.5453123
+    return (x - math.floor(x)) * 2.0 - 1.0
+
+
 def wipe_corner_sparkle(rgb_arr, bg_rgb):
-    """Remove neutral grey bottom-right watermark sparkle without ever touching bright colored blade tiles."""
     out = rgb_arr.copy()
     h, w = out.shape[:2]
     y0, x0 = int(h * 0.78), int(w * 0.78)
@@ -126,9 +129,8 @@ def wipe_corner_sparkle(rgb_arr, bg_rgb):
 
 
 def load_individual_pose(path, target_h=248):
-    """Load an individual 1:1 5x5 deserter pose, clean obsidian backdrop, preserve all glowing pixel sparks."""
     if not os.path.exists(path):
-        sys.exit(f"Error: '{path}' not found in {os.getcwd()}. Copy all 4 images into ~/Ritul13/ first.")
+        sys.exit(f"Error: '{path}' not found in {os.getcwd()}.")
     arr = np.array(Image.open(path).convert("RGBA"), dtype=np.uint8)
     h, w = arr.shape[:2]
 
@@ -177,10 +179,9 @@ def load_individual_pose(path, target_h=248):
 
 
 def load_led_banner(max_w=476, max_h=176):
-    """Load 5x5 LED 6REBEL / SINNER9 wordmark (or fallback to banner_clean.png with crisp 5x5 LED grout)."""
     use_path = BANNER_PATH if os.path.exists(BANNER_PATH) else BANNER_FALLBACK
     if not os.path.exists(use_path):
-        sys.exit(f"Error: Neither '{BANNER_PATH}' nor '{BANNER_FALLBACK}' found in {os.getcwd()}.")
+        sys.exit(f"Error: Neither '{BANNER_PATH}' nor '{BANNER_FALLBACK}' found.")
     is_fallback = (use_path == BANNER_FALLBACK)
 
     arr = np.array(Image.open(use_path).convert("RGB"), dtype=np.uint8)
@@ -204,7 +205,6 @@ def load_led_banner(max_w=476, max_h=176):
     nh = max(TILE, (int(round(crop.height * scale)) // TILE) * TILE)
     lit_rgb = np.array(crop.resize((nw, nh), Image.Resampling.LANCZOS), dtype=np.uint8)
 
-    # If user didn't save banner_led_title.png yet, quantize banner_clean.png onto crisp 5x5 LED tiles automatically
     if is_fallback:
         tw, th = nw // TILE, nh // TILE
         blk = np.array(Image.fromarray(lit_rgb, mode="RGB").resize((tw, th), Image.Resampling.BOX), dtype=np.uint8)
@@ -242,7 +242,6 @@ def load_led_banner(max_w=476, max_h=176):
     glow_a = np.clip((lum - 14.0) / 52.0, 0.0, 1.0)
     alpha = np.clip(np.maximum(np.where(is_bg, glow_a * 0.85, solid_a), soft_a * 0.75), 0.0, 1.0)
 
-    # Pixel-aligned dark unlit gunmetal LED twin (keeps 5x5 tile bevels faintly visible before slash!)
     gray = 0.299 * lit_rgb[:, :, 0] + 0.587 * lit_rgb[:, :, 1] + 0.114 * lit_rgb[:, :, 2]
     gx_e = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
     gy_e = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
@@ -261,7 +260,6 @@ def load_led_banner(max_w=476, max_h=176):
 
 
 def find_two_eye_slits(mask_bool, brightness_map):
-    """Find strictly the left + right glowing visor eye slits (ignores forehead goggles & armor runes)."""
     h, w = mask_bool.shape
     visited = np.zeros((h, w), dtype=bool)
     comps = []
@@ -294,7 +292,6 @@ def find_two_eye_slits(mask_bool, brightness_map):
             _, x2, y2, s2 = comps[j]
             dx, dy = abs(x1 - x2), abs(y1 - y2)
             if 7.0 <= dx <= 46.0 and dy <= 12.0:
-                # Favor horizontal eye pairs centered in the visor band
                 pair_score = (s1 + s2) / (1.0 + dy * 0.25)
                 if pair_score > best_pair_score:
                     best_pair_score = pair_score
@@ -315,10 +312,11 @@ def find_two_eye_slits(mask_bool, brightness_map):
 
 def analyze_guard_features(guard_rgba, gx, gy):
     """
-    Auto-detect on deserter_guard.png:
-      1. Strictly the 2 amber visor eye slits (zero goggle/brow bleed).
-      2. Exact hilt->tip katana line by tracking the electric cyan cutting edge (zero helmet bleed,
-         clean cold silver-steel uncharged blade, and full cyan/ice-white/gold/crimson electric shader!).
+    Surgical feature isolation on deserter_guard.png:
+      - Strictly 2 visor eye slits (zero goggle/brow bleed)
+      - True signed katana geometry: s_perp < 0 is UPPER-LEFT flame spine, s_perp > 0 is LOWER-RIGHT cyan/air edge!
+      - Clean alpha-erasure of ALL upper crimson flames when uncharged + armor-safe cooling for chest lightning
+      - Dedicated flame-flicker mask + breathing armor circuit mask for living idle/hold motion!
     """
     g_arr = np.array(guard_rgba, dtype=np.uint8)
     gh, gw = g_arr.shape[:2]
@@ -328,7 +326,7 @@ def analyze_guard_features(guard_rgba, gx, gy):
     ga = g_arr[:, :, 3]
     gyy, gxx = np.mgrid[0:gh, 0:gw]
 
-    # 1. Strict visor eye-slit band
+    # 1. Strict 2-eye visor band
     eye_band = (
         (gxx >= int(gw * 0.36)) & (gxx <= int(gw * 0.68))
         & (gyy >= int(gh * 0.22)) & (gyy <= int(gh * 0.36))
@@ -359,7 +357,7 @@ def analyze_guard_features(guard_rgba, gx, gy):
             0.0, 1.0,
         )
 
-    # 2. Auto-detect exact katana axis via bright electric cyan cutting-edge tiles!
+    # 2. Auto-track exact katana hilt -> tip axis via bright cyan edge tiles
     cyan_pix = (ga > 140) & (gb > 135) & (gg > 110) & ((gb - gr) > 24) & (gxx > gw * 0.36)
     cys, cxs = np.where(cyan_pix)
     if len(cxs) >= 15:
@@ -369,7 +367,6 @@ def analyze_guard_features(guard_rgba, gx, gy):
         cov = np.cov(centered.T)
         evals, evecs = np.linalg.eigh(cov)
         axis = evecs[:, int(np.argmax(evals))]
-        # Orient hilt -> tip pointing generally upward-right (dx >= 0, or dy < 0)
         if axis[0] - axis[1] < 0:
             axis = -axis
         proj = centered @ axis
@@ -380,68 +377,98 @@ def analyze_guard_features(guard_rgba, gx, gy):
         tx, ty = float(tip_pt[0]), float(tip_pt[1])
         print(f"Auto-tracked cyan blade edge: hilt=({hx:.1f},{hy:.1f}) -> tip=({tx:.1f},{ty:.1f}) ({len(cxs)} cyan px).")
     else:
-        hx, hy = gw * 0.44, gh * 0.66
-        tx, ty = gw * 0.92, gh * 0.09
-        print(f"Using fallback blade axis: hilt=({hx:.1f},{hy:.1f}) -> tip=({tx:.1f},{ty:.1f}).")
+        hx, hy = gw * 0.40, gh * 0.80
+        tx, ty = gw * 0.94, gh * 0.16
 
     vx, vy = tx - hx, ty - hy
     vlen2 = max(1.0, vx * vx + vy * vy)
     vlen = math.sqrt(vlen2)
-    # Normal n = (-vy, vx) points LOWER-RIGHT (flame spine side, away from his helmet!)
+    # Normal n = (-vy, vx) points LOWER-RIGHT -> s_perp < 0 is UPPER-LEFT flame spine, s_perp > 0 is LOWER-RIGHT cyan/air
     u_blade = ((gxx - hx) * vx + (gyy - hy) * vy) / vlen2
     s_perp = ((gxx - hx) * (-vy) + (gyy - hy) * vx) / vlen
 
-    # Hard protection box around head, goggles, visor mask, and chest/arm circuits
-    head_protect = (gxx <= gw * 0.64) & (gyy <= gh * 0.44)
-    # Blade physical core corridor (cyan cutting edge -> white -> yellow/orange inner blade)
+    # Hard protection around hood, goggles, visor mask, and scarf
+    head_protect = (gxx <= gw * 0.62) & (gyy <= gh * 0.46)
+
+    # Broad color classifiers (explicitly includes dark-crimson flame tiles with low green!)
+    cyan_or_ice = ((gb - gr) > 16) & (gb > 95) & (gg > 80)
+    hot_white = (gr > 205) & (gg > 198) & (gb > 170)
+    crimson_or_fire = ((gr - gb) > 18) & (gr > 36) & (gr >= gg * 0.95)
+    bright_lightning = ((gr - gb) > 48) & (gr > 165) & (gg > 92)
+    any_blade_fx = cyan_or_ice | hot_white | crimson_or_fire
+
+    # Tight physical katana steel corridor: cyan lower-right edge (+4.5) to orange upper-left spine (-9.2)
     on_blade_u = (u_blade >= -0.02) & (u_blade <= 1.04) & (ga > 18)
-    cyan_or_ice = ((gb - gr) > 18) & (gb > 105) & (gg > 88)
-    hot_white = (gr > 210) & (gg > 205) & (gb > 175)
-    warm_flame = ((gr - gb) > 45) & (gr > 135) & (gg > 35)
-    bright_blade_px = cyan_or_ice | hot_white | warm_flame
+    raw_core = on_blade_u & (~head_protect) & (s_perp >= -9.2) & (s_perp <= 4.5) & any_blade_fx
+    raw_cyan_edge = on_blade_u & (~head_protect) & (s_perp >= -4.5) & (s_perp <= 5.0) & (cyan_or_ice | hot_white)
 
-    # Physical steel blade spans roughly s_perp in [-6, +14] (cyan upper edge to orange inner edge)
-    raw_core = on_blade_u & (~head_protect) & (s_perp >= -6.0) & (s_perp <= 14.5) & bright_blade_px
-    # Cyan + ice-white leading cutting edge specifically (for cool silver-edge & electric cyan pulse!)
-    raw_cyan_edge = on_blade_u & (~head_protect) & (s_perp >= -7.0) & (s_perp <= 6.5) & (cyan_or_ice | hot_white)
+    # Pure open-air zones around the blade (ZERO overlap with hood, scarf, chest, or left arm!)
+    open_air_upper = (~head_protect) & (gxx > gw * 0.61) & (gyy < gh * 0.54)
+    open_air_right = (~head_protect) & (gxx > gw * 0.72) & (s_perp > 4.2)
+    outside_steel = (s_perp < -8.6) | (s_perp > 4.2)
 
-    # Outer licking crimson flames, trailing pixel sparks & crackling bolts (strictly outside physical blade & away from armor)
-    outer_air = (~head_protect) & (
-        ((s_perp > 13.5) & (s_perp <= 48.0) & (u_blade >= 0.08))
-        | ((s_perp < -5.5) & (s_perp >= -24.0) & (u_blade >= 0.25))
+    # ALL licking crimson flames, red glow, floating sparks & open-air lightning -> cleanly erased when uncharged!
+    raw_outer_erase = (
+        (u_blade >= 0.08) & (u_blade <= 1.15) & (ga > 12)
+        & outside_steel
+        & (
+            (open_air_upper & (s_perp >= -54.0) & (s_perp <= 38.0) & any_blade_fx)
+            | (open_air_right & (s_perp <= 44.0) & any_blade_fx)
+        )
     )
-    dim_halo = (s_perp > 12.0) & (s_perp <= 44.0) & (u_blade >= 0.14) & ((gr - gb) > 20) & (gr > 38) & (gb < 65)
-    raw_outer_fx = (u_blade >= 0.04) & (u_blade <= 1.10) & (ga > 15) & outer_air & (bright_blade_px | dim_halo)
-    raw_filaments = (u_blade >= 0.04) & (u_blade <= 1.08) & (ga > 25) & outer_air & bright_blade_px
+    # Licking upper crimson/orange flames specifically (animated flicker when charged!)
+    raw_flames = (
+        (u_blade >= 0.30) & (u_blade <= 1.08) & (ga > 22)
+        & open_air_upper & (s_perp < -7.5) & (s_perp >= -54.0) & crimson_or_fire
+    )
+    # Lower lightning arcs sitting in front of dark chest/arm armor -> dimmed/cooled when uncharged (no holes punched!)
+    raw_armor_bolts = (
+        (u_blade >= 0.02) & (u_blade <= 0.65) & (ga > 30)
+        & (~head_protect) & (~open_air_upper) & (~open_air_right)
+        & outside_steel & (s_perp >= -30.0) & (s_perp <= 34.0)
+        & bright_lightning
+    )
+    # Shoulder rune & forearm cybernetic orange circuits (for living breathing pulse!)
+    raw_armor_circuits = (
+        (gxx < gw * 0.44) & (gyy > gh * 0.36) & (ga > 150)
+        & (gr > 180) & (gg > 78) & ((gr - gb) > 72)
+    )
 
     core_mask = np.array(
-        Image.fromarray(np.where(raw_core, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.6)),
+        Image.fromarray(np.where(raw_core, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.55)),
         dtype=float,
     ) / 255.0
     cyan_mask = np.array(
-        Image.fromarray(np.where(raw_cyan_edge, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.6)),
+        Image.fromarray(np.where(raw_cyan_edge, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.55)),
         dtype=float,
     ) / 255.0
+    # Slight dilation catches 1px dark-crimson outer fringe cleanly while protecting physical steel core
     outer_erase = np.array(
-        Image.fromarray(np.where(raw_outer_fx, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.7)),
+        Image.fromarray(np.where(raw_outer_erase, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(radius=0.6)),
         dtype=float,
     ) / 255.0
-    # Never erase physical steel blade core or his head/armor
-    outer_erase = np.clip(outer_erase * (1.0 - core_mask * 1.4), 0.0, 1.0)
+    outer_erase = np.clip(outer_erase * (1.0 - core_mask * 1.45), 0.0, 1.0)
     outer_erase[head_protect] = 0.0
 
-    filament_mask = np.array(
-        Image.fromarray(np.where(raw_filaments, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.5)),
+    flame_mask = np.array(
+        Image.fromarray(np.where(raw_flames, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.5)),
         dtype=float,
     ) / 255.0
-    filament_mask[head_protect] = 0.0
+    armor_bolts_mask = np.array(
+        Image.fromarray(np.where(raw_armor_bolts, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.5)),
+        dtype=float,
+    ) / 255.0
+    armor_circuits_mask = np.array(
+        Image.fromarray(np.where(raw_armor_circuits, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=0.8)),
+        dtype=float,
+    ) / 255.0
 
     head_soft = np.array(
         Image.fromarray(np.where(head_protect, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=4.0)),
         dtype=float,
     ) / 255.0
     bloom_mask = np.clip(
-        np.array(Image.fromarray(np.where(raw_core, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=4.5)), dtype=float) / 255.0 * 1.30,
+        np.array(Image.fromarray(np.where(raw_core, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(radius=4.6)), dtype=float) / 255.0 * 1.35,
         0.0, 1.0,
     ) * (1.0 - head_soft)
 
@@ -451,10 +478,13 @@ def analyze_guard_features(guard_rgba, gx, gy):
         "visor_halo": visor_halo,
         "guard_rgba_f": g_arr.astype(float),
         "u_blade": np.clip(u_blade, 0.0, 1.0),
+        "s_perp": s_perp,
         "core_mask": core_mask,
         "cyan_mask": cyan_mask,
         "outer_erase": outer_erase,
-        "filament_mask": filament_mask,
+        "flame_mask": flame_mask,
+        "armor_bolts_mask": armor_bolts_mask,
+        "armor_circuits_mask": armor_circuits_mask,
         "bloom_mask": bloom_mask,
         "hilt_local": (hx, hy),
         "tip_local": (tx, ty),
@@ -463,62 +493,80 @@ def analyze_guard_features(guard_rgba, gx, gy):
 
 def render_electric_guard_sprite(feats, charge_u, t_global, pulse_boost=0.0, glint_u=-1.0):
     """
-    Dynamic 5x5 katana shader:
-      - Uncharged: crisp cold silver-steel LED tiles (NEVER pitch black, zero brown smudge, untouched dark grout lines!)
-      - Glint: clean silver-blue metallic sheen climbing hilt->tip right before ignition.
-      - Charged: blazing cyan/ice-white leading edge + gold/orange/crimson flame spine with traveling electric crests!
+    Living 5x5 katana & cyber-armor shader:
+      - Uncharged: 100% crisp cold silver-steel blade, ZERO crimson flame spine residue, chest lightning cooled cleanly.
+      - Charged: high-contrast traveling pale ice-white & electric cyan pulses, licking animated flame tiles,
+                 and subtle breathing glow on his shoulder rune & forearm cyber-circuits!
     """
     arr = feats["guard_rgba_f"].copy()
     rgb = arr[:, :, :3]
     alpha = arr[:, :, 3]
 
     u_map = feats["u_blade"]
+    s_perp = feats["s_perp"]
     core = feats["core_mask"]
     cyan_m = feats["cyan_mask"]
     outer_erase = feats["outer_erase"]
-    filaments = feats["filament_mask"]
+    flames = feats["flame_mask"]
+    armor_bolts = feats["armor_bolts_mask"]
+    circuits = feats["armor_circuits_mask"]
 
     active = smoothstep_arr((charge_u - u_map + 0.08) / 0.12)
     inactive = 1.0 - active
 
-    # 1. Cleanly hide floating flame/lightning tiles in open air wherever charge hasn't arrived
+    # 1. Completely erase open-air crimson flames, sparks & upper lightning where uncharged!
     alpha = alpha * (1.0 - outer_erase * inactive)
 
-    # 2. Cold silver-slate steel ramp on uncharged physical blade (preserves dark 5x5 tile grout lines!)
+    # 2. Cool lower chest-overlapping lightning bolts down to dark armor charcoal where uncharged (no holes!)
+    if charge_u < 1.05:
+        bm = (armor_bolts * inactive * 0.86)[:, :, None]
+        rgb = rgb * (1.0 - bm) + np.array([28.0, 24.0, 26.0])[None, None, :] * bm
+
+    # 3. Crisp cold silver-slate steel on uncharged physical blade (keeps dark 5x5 grout lines sharp!)
     val = rgb.max(axis=2)
-    tile_lit = smoothstep_arr((val - 34.0) / 80.0)  # keeps dark grid grout lines crisp & dark
-    # Brighter silver-blue cutting edge fading to sleek gunmetal spine
-    edge_hi = 0.55 + 0.45 * cyan_m
-    glint = np.exp(-((u_map - glint_u) ** 2) / 0.008) * 78.0 if 0.0 <= glint_u <= 1.05 else 0.0
+    tile_lit = smoothstep_arr((val - 34.0) / 76.0)
+    edge_hi = 0.56 + 0.44 * cyan_m
+    glint = np.exp(-((u_map - glint_u) ** 2) / 0.0075) * 86.0 if 0.0 <= glint_u <= 1.05 else 0.0
     cold_steel = np.stack([
-        np.clip((106.0 * edge_hi + glint) * tile_lit + 14.0 * (1.0 - tile_lit), 0, 255),
-        np.clip((118.0 * edge_hi + glint * 1.05) * tile_lit + 14.0 * (1.0 - tile_lit), 0, 255),
-        np.clip((138.0 * edge_hi + glint * 1.15) * tile_lit + 18.0 * (1.0 - tile_lit), 0, 255),
+        np.clip((108.0 * edge_hi + glint) * tile_lit + 14.0 * (1.0 - tile_lit), 0, 255),
+        np.clip((120.0 * edge_hi + glint * 1.05) * tile_lit + 14.0 * (1.0 - tile_lit), 0, 255),
+        np.clip((142.0 * edge_hi + glint * 1.15) * tile_lit + 18.0 * (1.0 - tile_lit), 0, 255),
     ], axis=2)
     steel_m = (core * inactive)[:, :, None]
     rgb = rgb * (1.0 - steel_m) + cold_steel * steel_m
 
-    # 3. High-contrast electric surge waves on charged blade (blue-edge + pale ice-white core + gold/crimson flames)
+    # 4. Living electric blade surges + animated licking flame tiles when charged
     if charge_u > -0.05:
-        surge1 = (0.5 + 0.5 * np.sin((u_map * 5.2 - t_global * 6.0) * math.pi)) ** 3.8
-        surge2 = (0.5 + 0.5 * np.sin((u_map * 13.0 - t_global * 12.2) * math.pi)) ** 4.4
-        front_flash = np.exp(-((u_map - charge_u) ** 2) / 0.0055) if charge_u < 1.04 else 0.0
+        # Sharp traveling voltage waves racing hilt -> tip (deeper troughs -> unmistakable moving electricity!)
+        surge1 = (0.5 + 0.5 * np.sin((u_map * 4.8 - t_global * 6.8) * math.pi)) ** 4.2
+        surge2 = (0.5 + 0.5 * np.sin((u_map * 12.5 - t_global * 13.8) * math.pi)) ** 4.8
+        front_flash = np.exp(-((u_map - charge_u) ** 2) / 0.005) if charge_u < 1.04 else 0.0
 
-        # Subtle resting contrast dip between traveling voltage crests so pulses pop vividly
-        peak_env = np.clip(surge1 + surge2 * 0.75 + front_flash + pulse_boost * 0.85, 0.0, 1.0)
-        trough_dim = (core * active * (1.0 - peak_env) * 0.24)[:, :, None]
+        peak_env = np.clip(surge1 * 1.05 + surge2 * 0.8 + front_flash + pulse_boost * 0.9, 0.0, 1.0)
+        trough_dim = (core * active * (1.0 - peak_env) * 0.34)[:, :, None]
         rgb = rgb * (1.0 - trough_dim)
 
-        # Cyan/ice-white surge along the cutting edge + golden/ice crest across the inner blade
-        ice_boost = active * (0.48 * (surge1 ** 1.4) + 0.42 * surge2 + 0.90 * front_flash + 0.55 * pulse_boost)
-        cyan_boost = active * (0.28 + 0.65 * surge1 + 0.45 * pulse_boost)
-        rgb += (cyan_m * cyan_boost)[:, :, None] * np.array([28.0, 95.0, 128.0])[None, None, :]
-        rgb += (core * ice_boost * tile_lit)[:, :, None] * np.array([96.0, 134.0, 152.0])[None, None, :]
+        # Vivid cyan cutting-edge surge + pronounced pale electric ice-white traveling core pulses!
+        cyan_boost = active * (0.24 + 0.72 * surge1 + 0.50 * pulse_boost)
+        ice_boost = active * (0.78 * (surge1 ** 1.3) + 0.58 * surge2 + 1.05 * front_flash + 0.65 * pulse_boost)
+        rgb += (cyan_m * cyan_boost)[:, :, None] * np.array([28.0, 108.0, 145.0])[None, None, :]
+        rgb += (core * ice_boost * tile_lit)[:, :, None] * np.array([118.0, 168.0, 192.0])[None, None, :]
 
-        # Shimmering native flame/lightning tiles trailing off the spine
-        fil_flick = (0.5 + 0.5 * np.sin(u_map * 22.0 - t_global * 26.0)) ** 2.2
-        fil_boost = active * (0.12 + 0.65 * fil_flick + 0.45 * pulse_boost)
-        rgb += (filaments * fil_boost)[:, :, None] * np.array([150.0, 96.0, 32.0])[None, None, :]
+        # Animated licking flame shimmer traveling upward along the crimson/orange spine tiles!
+        lick = 0.5 + 0.5 * np.sin(u_map * 18.0 - s_perp * 0.24 - t_global * 19.0)
+        lick2 = 0.5 + 0.5 * np.cos(u_map * 29.0 + s_perp * 0.16 - t_global * 27.0)
+        flame_mod = (0.68 + 0.58 * (lick * 0.65 + lick2 * 0.35))
+        fm = (flames * active)[:, :, None]
+        rgb = rgb * (1.0 - fm * 0.30) + rgb * (fm * flame_mod * 0.55)
+        rgb += (flames * active * ((lick * lick2) ** 1.8) * (0.55 + 0.45 * pulse_boost))[:, :, None] * np.array([195.0, 115.0, 28.0])[None, None, :]
+
+        # Dynamic flickering on lower native chest bolts
+        bolt_flick = (0.5 + 0.5 * np.sin(u_map * 21.0 - t_global * 29.0)) ** 2.4
+        rgb += (armor_bolts * active * (0.20 + 0.85 * bolt_flick + 0.5 * pulse_boost))[:, :, None] * np.array([145.0, 175.0, 185.0])[None, None, :]
+
+    # 5. Subtle living breathing pulse on his cybernetic shoulder rune & forearm circuits
+    circ_pulse = 0.5 + 0.5 * math.sin(t_global * 3.8)
+    rgb += (circuits * (0.08 + 0.26 * circ_pulse + 0.22 * pulse_boost))[:, :, None] * np.array([150.0, 72.0, 14.0])[None, None, :]
 
     out = np.empty_like(arr, dtype=np.uint8)
     out[:, :, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
@@ -528,8 +576,10 @@ def render_electric_guard_sprite(feats, charge_u, t_global, pulse_boost=0.0, gli
 
 def overlay_blade_crackle(frame_rgb, feats, paste_x, paste_y, charge_u, t_global, pulse_boost=0.0, spark_to_banner=False):
     """
-    Additive electric blade bloom + crisp 1px pale ice-white core inside warm gold arcs
-    + detached cyan/gold/crimson square pixel sparks snapping off the charged 5x5 katana.
+    Alive, erratic high-voltage electricity crawling & branching along the charged katana:
+      - Hash-snapped lightning bolts change shape dynamically every tick (never steady/static!)
+      - Pale electric ice-white 1px core inside warm gold + electric cyan arcs
+      - Occasional forked micro-branches + detached rising square pixel sparks
     """
     if charge_u <= 0.02:
         return frame_rgb
@@ -538,8 +588,8 @@ def overlay_blade_crackle(frame_rgb, feats, paste_x, paste_y, charge_u, t_global
     gh, gw = feats["bloom_mask"].shape
     u_map = feats["u_blade"]
     active = smoothstep_arr((charge_u - u_map + 0.08) / 0.12)
-    surge = (0.5 + 0.5 * np.sin((u_map * 5.2 - t_global * 6.0) * math.pi)) ** 2.8
-    bloom_local = feats["bloom_mask"] * active * (0.08 + 0.22 * surge + 0.25 * pulse_boost)
+    surge = (0.5 + 0.5 * np.sin((u_map * 4.8 - t_global * 6.8) * math.pi)) ** 3.0
+    bloom_local = feats["bloom_mask"] * active * (0.08 + 0.26 * surge + 0.28 * pulse_boost)
 
     sy0, sy1 = max(0, paste_y), min(H, paste_y + gh)
     sx0, sx1 = max(0, paste_x), min(W, paste_x + gw)
@@ -547,8 +597,7 @@ def overlay_blade_crackle(frame_rgb, feats, paste_x, paste_y, charge_u, t_global
     lx0, lx1 = sx0 - paste_x, sx1 - paste_x
     if sy1 > sy0 and sx1 > sx0:
         bm = bloom_local[ly0:ly1, lx0:lx1][:, :, None]
-        # Blended cyan-gold electric aura
-        arr[sy0:sy1, sx0:sx1] += bm * np.array([150.0, 185.0, 165.0])[None, None, :]
+        arr[sy0:sy1, sx0:sx1] += bm * np.array([138.0, 196.0, 195.0])[None, None, :]
 
     arc_gold_m = Image.new("L", (W, H), 0)
     arc_cyan_m = Image.new("L", (W, H), 0)
@@ -566,13 +615,16 @@ def overlay_blade_crackle(frame_rgb, feats, paste_x, paste_y, charge_u, t_global
     nx, ny = -dy / blen, dx / blen  # points lower-right (away from helmet!)
 
     max_u = min(1.0, charge_u)
-    tick = int(t_global * 20.0)
+    tick = int(t_global * 16.0)
 
-    # 3 crisp hopping 1px high-voltage bolts (pale ice-white core inside warm gold + cyan cutting-edge arc)
+    # 3 erratic hash-snapping jagged bolts + forked micro-spurs!
     for b_idx in range(3):
-        seg_start = ((t_global * (0.95 + 0.34 * b_idx) + b_idx * 0.33) % max(0.24, max_u)) * 0.70
-        seg_end = min(max_u, seg_start + 0.28 + 0.08 * pulse_boost)
-        if seg_end - seg_start < 0.09:
+        # Occasional natural 1-tick blackout per bolt makes it crackle authentically
+        if hash_f(tick * 1.7 + b_idx * 19.3) < -0.68 and pulse_boost < 0.25:
+            continue
+        seg_start = ((t_global * (0.88 + 0.36 * b_idx) + b_idx * 0.31) % max(0.24, max_u)) * 0.68
+        seg_end = min(max_u, seg_start + 0.26 + 0.14 * (0.5 + 0.5 * hash_f(tick + b_idx * 7.1)) + 0.08 * pulse_boost)
+        if seg_end - seg_start < 0.08:
             continue
         pts = []
         n_steps = 8
@@ -582,53 +634,66 @@ def overlay_blade_crackle(frame_rgb, feats, paste_x, paste_y, charge_u, t_global
             if i in (0, n_steps):
                 jit = 0.0
             else:
-                raw_j = math.sin(i * 4.1 + tick * 2.5 + b_idx * 5.3) * (6.5 + 3.8 * pulse_boost) * math.sin(f * math.pi)
-                jit = max(-5.0, raw_j + 2.0)
+                amp = (8.5 + 5.0 * pulse_boost) * math.sin(f * math.pi)
+                raw_j = hash_f(tick * 13.7 + b_idx * 41.3 + i * 5.9) * amp
+                # Keep upper-left side safely away from helmet mask
+                jit = max(-7.5, raw_j + 2.2)
             pts.append((hx + dx * u + nx * jit, hy + dy * u + ny * jit))
-        if b_idx == 0:
-            cy_d.line(pts, fill=210, width=3)
-        else:
-            gd.line(pts, fill=215, width=3)
-        cd.line(pts, fill=248, width=1)
 
-    # Discharge tendril snapping rightward toward the unlit 6REBEL / SINNER9 steel tiles on charge pulses
-    if spark_to_banner and pulse_boost > 0.36 and max_u > 0.85:
-        sx0_b, sy0_b = hx + dx * 0.84, hy + dy * 0.84
-        sx1_b, sy1_b = sx0_b + 68.0 * pulse_boost, sy0_b + 26.0 + math.sin(tick * 1.9) * 16.0
+        drawer_outer = cy_d if b_idx == 0 else gd
+        drawer_outer.line(pts, fill=220, width=3)
+        cd.line(pts, fill=252, width=1)
+
+        # Crisp forked micro-branch snapping outward off mid-bolt
+        if hash_f(tick * 3.1 + b_idx * 29.7) > 0.12:
+            mid_i = 4
+            bx0, by0 = pts[mid_i]
+            fork_len = 10.0 + 9.0 * (0.5 + 0.5 * hash_f(tick * 5.3 + b_idx))
+            fork_dir = 1.0 if (b_idx == 0 or hash_f(tick + b_idx * 11.1) > -0.3) else -0.6
+            bx1 = bx0 + nx * fork_dir * (fork_len * 0.6) + dx * 0.04
+            by1 = by0 + ny * fork_dir * (fork_len * 0.6) + dy * 0.04
+            bx2 = bx1 + nx * fork_dir * (fork_len * 0.55) + hash_f(tick + b_idx * 3.3) * 5.0
+            by2 = by1 + ny * fork_dir * (fork_len * 0.55) - 4.0
+            drawer_outer.line([(bx0, by0), (bx1, by1), (bx2, by2)], fill=185, width=2)
+            cd.line([(bx0, by0), (bx1, by1), (bx2, by2)], fill=235, width=1)
+
+    # Discharge tendril snapping rightward toward dark steel banner during charge pulses
+    if spark_to_banner and pulse_boost > 0.34 and max_u > 0.85:
+        sx0_b, sy0_b = hx + dx * 0.85, hy + dy * 0.85
+        sx1_b, sy1_b = sx0_b + 74.0 * pulse_boost, sy0_b + 26.0 + hash_f(tick * 2.3) * 18.0
         b_pts = []
         for i in range(8):
             f = i / 7.0
-            j = 0.0 if i in (0, 7) else math.sin(i * 4.7 + tick * 3.1) * 8.0 * math.sin(f * math.pi)
+            j = 0.0 if i in (0, 7) else hash_f(tick * 7.7 + i * 11.3) * 10.0 * math.sin(f * math.pi)
             b_pts.append((sx0_b + (sx1_b - sx0_b) * f, sy0_b + (sy1_b - sy0_b) * f + j))
-        gd.line(b_pts, fill=int(210 * pulse_boost), width=3)
-        cd.line(b_pts, fill=int(248 * pulse_boost), width=1)
+        gd.line(b_pts, fill=int(215 * pulse_boost), width=3)
+        cd.line(b_pts, fill=int(250 * pulse_boost), width=1)
 
-    # Detached crisp square pixel sparks (matching the 5x5 LED aesthetic!)
-    for s in range(8):
-        su = (t_global * 1.55 + s * 0.17) % 1.0
+    # 9 detached square 3x3 pixel sparks drifting off the blade edge
+    for s in range(9):
+        su = (t_global * 1.65 + s * 0.15) % 1.0
         if su <= max_u:
-            side = 1.0 if (s % 3 != 0) else -0.55
-            perp = side * (5.0 + 12.0 * ((su * 1.7 + s * 0.31) % 1.0))
-            sx = int((hx + dx * su + nx * perp + (su * 14.0 if side > 0 else 0.0)) // 3) * 3
-            sy = int((hy + dy * su + ny * perp - su * 4.0) // 3) * 3
+            side = 1.0 if (s % 3 != 0) else -0.65
+            perp = side * (5.0 + 14.0 * ((su * 1.8 + s * 0.31) % 1.0))
+            sx = int((hx + dx * su + nx * perp + (su * 16.0 if side > 0 else 0.0)) // 3) * 3
+            sy = int((hy + dy * su + ny * perp - su * 6.0) // 3) * 3
             if 18 < sx < W - 18 and 18 < sy < H - 18:
                 if s % 3 == 0:
                     cy_d.rectangle([sx, sy, sx + 2, sy + 2], fill=245)
                 else:
                     gd.rectangle([sx, sy, sx + 2, sy + 2], fill=235)
-                cd.rectangle([sx, sy, sx + 1, sy + 1], fill=220)
+                cd.rectangle([sx, sy, sx + 1, sy + 1], fill=230)
 
     g_np = (np.array(arc_gold_m.filter(ImageFilter.GaussianBlur(radius=1.05)), dtype=float) / 255.0)[:, :, None]
     cy_np = (np.array(arc_cyan_m.filter(ImageFilter.GaussianBlur(radius=1.05)), dtype=float) / 255.0)[:, :, None]
     c_np = (np.array(arc_ice_m, dtype=float) / 255.0)[:, :, None]
     arr += g_np * np.array([255.0, 178.0, 38.0])[None, None, :] * 0.90
-    arr += cy_np * np.array([42.0, 218.0, 255.0])[None, None, :] * 0.90
-    arr += c_np * np.array([224.0, 248.0, 255.0])[None, None, :] * 1.05
+    arr += cy_np * np.array([42.0, 222.0, 255.0])[None, None, :] * 0.92
+    arr += c_np * np.array([228.0, 250.0, 255.0])[None, None, :] * 1.08
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
 def build_base_hud():
-    """Unified 800x280 chamfered obsidian-crimson frame with faint 5px-aligned tactical grid."""
     y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
     top = np.array(BG_TOP, dtype=float)
     bot = np.array(BG_BOT, dtype=float)
@@ -669,19 +734,17 @@ def eval_bezier(p0, p1, ctrl, u):
     )
 
 
-def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed=1.0, edge_sign=1.0):
+def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed=1.0, edge_sign=1.0, init_head=0.34):
     """
-    Wide curved katana crescent matching the cyan-edge -> ice-white -> gold -> crimson blade sequence:
-      - Leading cutting edge burns electric cyan + pale ice-white
-      - Trailing belly burns molten gold -> solar crimson with detached square pixel sparks
-      - Pure float RGB additive compositing (zero flat grey wedges, zero detached start orb!)
+    Wide curved katana crescent starting already extended smoothly off the blade edge
+    (init_head=0.34 eliminates stubby floating start orbs!), pure additive cyan/ice-white/gold/crimson plasma.
     """
     if not (0.0 <= prog <= 1.0):
         return frame_rgb
 
-    head_u = min(1.0, smoothstep(min(1.0, 0.24 + prog * 1.04)))
-    tail_u = max(0.0, smoothstep(max(0.0, (prog - 0.20) / 0.80)))
-    fade = 1.0 if prog < 0.58 else max(0.0, (1.0 - prog) / 0.42)
+    head_u = min(1.0, smoothstep(min(1.0, init_head + prog * (1.16 - init_head))))
+    tail_u = max(0.0, smoothstep(max(0.0, (prog - 0.16) / 0.84)))
+    fade = 1.0 if prog < 0.56 else max(0.0, (1.0 - prog) / 0.44)
     if head_u - tail_u < 0.04 or fade <= 0.02:
         return frame_rgb
 
@@ -701,7 +764,7 @@ def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed
             tx, ty = bezier_tan(u)
             tl = max(1e-4, math.hypot(tx, ty))
             nx, ny = -ty / tl, tx / tl
-            taper = (math.sin(s * math.pi) ** 1.05) * (0.50 + 0.65 * s)
+            taper = (math.sin(s * math.pi) ** 1.05) * (0.48 + 0.66 * s)
             hw = scale_w * taper * fade
             sh = shift_n * taper * fade
             top_pts.append((px + nx * (hw + sh), py + ny * (hw + sh)))
@@ -713,13 +776,11 @@ def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed
     m_cyan = Image.new("L", (W, H), 0)
     m_ice = Image.new("L", (W, H), 0)
 
-    # Trailing crimson-orange fire ribbon -> golden core -> electric cyan leading cutting edge -> razor ice-white filament
-    ImageDraw.Draw(m_crimson).polygon(make_taper_poly(max_w * 1.55, shift_n=-edge_sign * max_w * 0.45), fill=int(230 * fade))
-    ImageDraw.Draw(m_gold).polygon(make_taper_poly(max_w * 0.82, shift_n=-edge_sign * max_w * 0.10), fill=int(245 * fade))
-    ImageDraw.Draw(m_cyan).polygon(make_taper_poly(max_w * 0.52, shift_n=edge_sign * max_w * 0.42), fill=int(245 * fade))
-    ImageDraw.Draw(m_ice).polygon(make_taper_poly(max_w * 0.25, shift_n=edge_sign * max_w * 0.22), fill=int(255 * fade))
+    ImageDraw.Draw(m_crimson).polygon(make_taper_poly(max_w * 1.50, shift_n=-edge_sign * max_w * 0.42), fill=int(230 * fade))
+    ImageDraw.Draw(m_gold).polygon(make_taper_poly(max_w * 0.80, shift_n=-edge_sign * max_w * 0.08), fill=int(245 * fade))
+    ImageDraw.Draw(m_cyan).polygon(make_taper_poly(max_w * 0.50, shift_n=edge_sign * max_w * 0.42), fill=int(245 * fade))
+    ImageDraw.Draw(m_ice).polygon(make_taper_poly(max_w * 0.25, shift_n=edge_sign * max_w * 0.20), fill=int(255 * fade))
 
-    # Crisp 1px pale ice-white lightning arc + detached 3x3 square pixel sparks spraying off the cut
     cd = ImageDraw.Draw(m_ice)
     gd = ImageDraw.Draw(m_gold)
     cyd = ImageDraw.Draw(m_cyan)
@@ -731,7 +792,7 @@ def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed
         tx, ty = bezier_tan(u)
         tl = max(1e-4, math.hypot(tx, ty))
         nx, ny = -ty / tl, tx / tl
-        j = 0.0 if i in (0, 15) else math.sin(s * 21.0 + prog * 28.0 + seed) * (max_w * 0.90) * math.sin(s * math.pi)
+        j = 0.0 if i in (0, 15) else math.sin(s * 21.0 + prog * 28.0 + seed) * (max_w * 0.88) * math.sin(s * math.pi)
         bolt_pts.append((px + nx * j, py + ny * j))
     gd.line(bolt_pts, fill=int(215 * fade), width=2)
     cd.line(bolt_pts, fill=int(250 * fade), width=1)
@@ -748,23 +809,22 @@ def draw_crescent_slash_additive(frame_rgb, p0, p1, ctrl, prog, max_w=11.0, seed
                 cyd.rectangle([sx, sy, sx + 2, sy + 2], fill=int(240 * fade))
             else:
                 gd.rectangle([sx, sy, sx + 2, sy + 2], fill=int(235 * fade))
-            cd.rectangle([sx, sy, sx + 1, sy + 1], fill=int(230 * fade))
+            cd.rectangle([sx, sy, sx + 1, sy + 1], fill=int(235 * fade))
 
-    crim_f = (np.array(m_crimson.filter(ImageFilter.GaussianBlur(radius=3.6)), dtype=float) / 255.0)[:, :, None]
-    gold_f = (np.array(m_gold.filter(ImageFilter.GaussianBlur(radius=0.9)), dtype=float) / 255.0)[:, :, None]
-    cyan_f = (np.array(m_cyan.filter(ImageFilter.GaussianBlur(radius=1.1)), dtype=float) / 255.0)[:, :, None]
+    crim_f = (np.array(m_crimson.filter(ImageFilter.GaussianBlur(radius=3.4)), dtype=float) / 255.0)[:, :, None]
+    gold_f = (np.array(m_gold.filter(ImageFilter.GaussianBlur(radius=0.85)), dtype=float) / 255.0)[:, :, None]
+    cyan_f = (np.array(m_cyan.filter(ImageFilter.GaussianBlur(radius=1.05)), dtype=float) / 255.0)[:, :, None]
     ice_f = (np.array(m_ice, dtype=float) / 255.0)[:, :, None]
 
     arr = frame_rgb.astype(float)
-    arr += crim_f * np.array([255.0, 68.0, 22.0])[None, None, :] * 0.88
+    arr += crim_f * np.array([255.0, 66.0, 22.0])[None, None, :] * 0.88
     arr += gold_f * np.array([255.0, 190.0, 46.0])[None, None, :] * 0.90
     arr += cyan_f * np.array([38.0, 222.0, 255.0])[None, None, :] * 0.92
-    arr += ice_f * np.array([228.0, 250.0, 255.0])[None, None, :] * 1.05
+    arr += ice_f * np.array([228.0, 250.0, 255.0])[None, None, :] * 1.06
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
 def make_palette_anchor(width):
-    """Anchor magma-gold, electric cyan/ice-white, AND cold silver-steel ramps into the 256-color GIF table."""
     ramps = [
         [(10, 8, 10), (42, 12, 14), (128, 24, 18), (212, 46, 26), (255, 112, 26), (255, 188, 54), (255, 226, 118), (255, 248, 206)],
         [(12, 42, 62), (18, 120, 175), (36, 196, 248), (92, 232, 255), (178, 244, 255), (228, 250, 255), (252, 254, 255)],
@@ -795,7 +855,6 @@ def main():
     gy = H - 14 - guard.height
 
     bh, bw = lit_banner.shape[:2]
-    # Snap banner origin cleanly onto the 5px LED tile grid!
     bx = ((274 + (W - 290 - bw) // 2) // TILE) * TILE
     by = ((22 + (184 - bh) // 2) // TILE) * TILE
 
@@ -803,7 +862,6 @@ def main():
     eye_x, eye_y = feats["eye_center"]
     print(f"Guard {guard.size} at ({gx},{gy}) | Banner {bw}x{bh} at ({bx},{by}) | Row split y={by + row_split}.")
 
-    # Exact 5x5 tile-aligned coordinate grids (160x56 LED tile matrix)
     yy, xx = np.mgrid[0:H, 0:W]
     tx_grid = (xx // TILE) * TILE + TILE // 2
     ty_grid = (yy // TILE) * TILE + TILE // 2
@@ -813,24 +871,21 @@ def main():
     tile_noise_small = rng.random((H // TILE, W // TILE))
     tile_noise = np.repeat(np.repeat(tile_noise_small, TILE, axis=0), TILE, axis=1)
 
-    # Organic tile-by-tile reverse dissolve field (eyes linger brightest last)
     diag_tile = (tx_grid / W) * 0.44 + ((H - ty_grid) / H) * 0.34 + (dist_eyes_tile / 860.0) * 0.22
     dissolve_field = diag_tile * 0.52 + tile_noise * 0.48
 
-    # Floating detached square LED ember particles across the full 800x280 canvas
     embers = [
         (
             float(rng.uniform(22, W - 22)),
             float(rng.uniform(22, H - 22)),
-            float(rng.uniform(14.0, 36.0)),
+            float(rng.uniform(16.0, 40.0)),
             float(rng.uniform(0.0, 6.28)),
             int(rng.integers(2, 4)),
-            i % 5 == 0,  # subtle cyan spark accents mixed into warm magma embers
+            i % 4 == 0,
         )
-        for i in range(28)
+        for i in range(32)
     ]
 
-    # Banner-local 5x5 tile coordinates for curved crescent reveal (zero boxy wiper bars!)
     by_g, bx_g = np.mgrid[0:bh, 0:bw]
     bx_t = (bx_g // TILE) * TILE + TILE // 2
     by_t = (by_g // TILE) * TILE + TILE // 2
@@ -855,6 +910,7 @@ def main():
         tag_alpha=0.0,
         wire_glow=0.0,
         sheen_u=-1.0,
+        sheen_cyan=False,
         charge_u=1.15,
         glint_u=-1.0,
         pulse_boost=0.0,
@@ -864,36 +920,35 @@ def main():
     ):
         frame = base_hud.copy().astype(float)
 
-        # 1. 5x5 LED 6REBEL / SINNER9 typography (Curved tile-snapped Down -> Up reveal, ZERO flat wiper bars!)
+        # 1. 5x5 LED 6REBEL / SINNER9 typography (curved tile-snapped Down -> Up reveal + lively hold sheen!)
         if banner_mode == "dark":
             b_img = dark_banner.copy()
             if wire_glow > 0.0:
                 b_img = np.clip(b_img * (1.0 + 0.45 * wire_glow) + lit_banner * (0.14 * wire_glow), 0, 255)
         elif banner_mode == "down_first":
-            # Cut 1 (Downward): 6REBEL stays dark steel; SINNER9 tiles ignite along curved downward front!
             b_img = dark_banner.copy()
-            # Curved diagonal wave matching the downward crescent arc
-            curve_x = (rev_front_x - bx) + (by_t - row_split) * 0.45
-            rev = smoothstep_arr((curve_x - bx_t + 18.0) / 28.0) * (by_g >= row_split)
-            # Crisp electric flash right on the newly ignited tiles only (no flash over unlit background!)
+            curve_x = (rev_front_x - bx) + (by_t - row_split) * 0.40
+            rev = smoothstep_arr((curve_x - bx_t + 18.0) / 26.0) * (by_g >= row_split)
             edge_flash = np.exp(-(((bx_t - curve_x) / 14.0) ** 2)) * (by_g >= row_split)
-            lit_glow = np.clip(lit_banner + edge_flash[:, :, None] * np.array([75.0, 125.0, 140.0])[None, None, :], 0, 255)
+            lit_glow = np.clip(lit_banner + edge_flash[:, :, None] * np.array([75.0, 130.0, 148.0])[None, None, :], 0, 255)
             b_img = b_img * (1.0 - rev[:, :, None]) + lit_glow * rev[:, :, None]
         elif banner_mode == "up_second":
-            # Cut 2 (Upward): SINNER9 lit; rising sweep snaps 6REBEL tiles alight along curved upward front!
             b_img = dark_banner.copy()
             b_img[row_split:, :] = lit_banner[row_split:, :]
-            curve_x = (rev_front_x - bx) - (row_split - by_t) * 0.35
-            rev = smoothstep_arr((curve_x - bx_t + 18.0) / 28.0) * (by_g < row_split)
+            curve_x = (rev_front_x - bx) - (row_split - by_t) * 0.30
+            rev = smoothstep_arr((curve_x - bx_t + 18.0) / 26.0) * (by_g < row_split)
             edge_flash = np.exp(-(((bx_t - curve_x) / 14.0) ** 2)) * (by_g < row_split)
-            lit_glow = np.clip(lit_banner + edge_flash[:, :, None] * np.array([75.0, 125.0, 140.0])[None, None, :], 0, 255)
+            lit_glow = np.clip(lit_banner + edge_flash[:, :, None] * np.array([75.0, 130.0, 148.0])[None, None, :], 0, 255)
             b_img = b_img * (1.0 - rev[:, :, None]) + lit_glow * rev[:, :, None]
         else:
-            b_img = lit_banner.copy()
+            # Subtle warm molten breathing across the LED wordmark during hold + dual crisp sheen sweeps!
+            breath_b = 1.0 + 0.045 * math.sin(t_global * 3.6)
+            b_img = np.clip(lit_banner * breath_b, 0, 255)
             if 0.0 <= sheen_u <= 1.25:
-                band = (bx_t / max(bw, 1)) - (by_t / max(bh, 1)) * 0.35
-                sh = np.exp(-((band - (sheen_u - 0.15)) ** 2) / 0.0042)
-                b_img = np.clip(b_img + sh[:, :, None] * np.array([62.0, 74.0, 78.0])[None, None, :], 0, 255)
+                band = (bx_t / max(bw, 1)) - (by_t / max(bh, 1)) * 0.32
+                sh = np.exp(-((band - (sheen_u - 0.12)) ** 2) / 0.0048)
+                tint = np.array([58.0, 128.0, 152.0]) if sheen_cyan else np.array([105.0, 96.0, 68.0])
+                b_img = np.clip(b_img + sh[:, :, None] * tint[None, None, :], 0, 255)
 
         roi = frame[by : by + bh, bx : bx + bw]
         frame[by : by + bh, bx : bx + bw] = roi * (1.0 - banner_alpha) + b_img * banner_alpha
@@ -901,9 +956,9 @@ def main():
         pil = Image.fromarray(np.clip(frame, 0, 255).astype(np.uint8), mode="RGB")
         draw = ImageDraw.Draw(pil)
 
-        # 2. Razor-sharp micro-pixel tagline & status plates (off the chunky 5px tile grout)
+        # 2. Razor-sharp micro-pixel tagline & status plates (clean shadowless strokes keep DAEMON ultra-crisp!)
         cx_ban = bx + bw // 2
-        p1_w, p1_h = 376, 17
+        p1_w, p1_h = 378, 17
         p1_x, p1_y = cx_ban - p1_w // 2, 213
         p2_w, p2_h = 172, 16
         p2_x, p2_y = cx_ban - p2_w // 2, 236
@@ -911,15 +966,14 @@ def main():
         if tag_alpha > 0.04:
             bd1 = lerp_color(PANEL_BG, BORDER_EMBER, tag_alpha)
             fg1 = lerp_color(PANEL_BG, GOLD_BRIGHT, tag_alpha)
-            bg1 = lerp_color(PANEL_BG, (22, 10, 12), tag_alpha)
-            sh1 = lerp_color(PANEL_BG, (8, 4, 5), tag_alpha)
+            bg1 = lerp_color(PANEL_BG, (18, 9, 11), tag_alpha)
             draw.rectangle([p1_x, p1_y, p1_x + p1_w, p1_y + p1_h], fill=bg1, outline=bd1, width=1)
             draw.rectangle([p1_x, p1_y, p1_x + 3, p1_y + p1_h], fill=lerp_color(PANEL_BG, SOLAR_ORANGE, tag_alpha))
             draw.rectangle([p1_x + p1_w - 3, p1_y, p1_x + p1_w, p1_y + p1_h], fill=lerp_color(PANEL_BG, CYAN_EDGE, tag_alpha))
             draw_pixel_text(
                 draw, cx_ban, p1_y + 5,
                 "DATA ANALYST // CYBER DESERTER // WASTELAND DAEMON",
-                fg1, scale=1, letter_gap=2, align="center", shadow=sh1,
+                fg1, scale=1, letter_gap=2, align="center",
             )
 
             bd2 = lerp_color(PANEL_BG, BORDER_DIM, tag_alpha)
@@ -931,7 +985,7 @@ def main():
             draw_pixel_text(
                 draw, cx_ban + 6, p2_y + 5,
                 "[ STATUS: AT LARGE ]",
-                fg2, scale=1, letter_gap=2, align="center", shadow=sh1,
+                fg2, scale=1, letter_gap=2, align="center",
             )
         else:
             draw.rectangle([p1_x, p1_y, p1_x + p1_w, p1_y + p1_h], outline=(32, 14, 16), width=1)
@@ -941,9 +995,9 @@ def main():
         if show_embers:
             for ex0, ey0, spd, ph, sz, is_cyan in embers:
                 ey = 20 + ((ey0 - t_global * spd) % (H - 40))
-                ex = ex0 + math.sin(t_global * 2.0 + ph) * 7.0
+                ex = ex0 + math.sin(t_global * 2.2 + ph) * 7.5
                 if 18 < ex < W - 18 and 18 < ey < H - 18:
-                    br = 0.5 + 0.5 * math.sin(t_global * 4.8 + ph)
+                    br = 0.5 + 0.5 * math.sin(t_global * 5.2 + ph)
                     if is_cyan:
                         col = ICE_WHITE if br > 0.72 else CYAN_EDGE
                     else:
@@ -957,7 +1011,7 @@ def main():
         pil = Image.alpha_composite(pil.convert("RGBA"), layer).convert("RGB")
         out_arr = np.array(pil, dtype=np.uint8)
 
-        # 5. Additive high-voltage blade bloom + gold/cyan/ice-white micro-arcs
+        # 5. Additive living high-voltage electricity & forked micro-arcs on guard blade
         if pose_key == "guard":
             out_arr = overlay_blade_crackle(
                 out_arr, feats, pax, pay, charge_u=charge_u, t_global=t_global,
@@ -966,7 +1020,7 @@ def main():
 
         return out_arr
 
-    # Clean start reference (cold silver-steel uncharged blade + dark steel banner)
+    # Clean start reference (100% pure cold silver-steel blade + dark steel banner, ZERO crimson spine!)
     scene_start = compose_scene(pose_key="guard", banner_mode="dark", charge_u=-0.25, t_global=0.0, show_embers=False)
     obsidian_canvas = np.full((H, W, 3), OBSIDIAN, dtype=np.uint8)
 
@@ -976,10 +1030,10 @@ def main():
     t = 0.0
 
     # =========================================================================
-    # EXACT 15,380 ms UNIFIED 5x5 PIXEL TIMELINE (288 frames, 25fps motion)
+    # EXACT 15,380 ms UNIFIED 5x5 PIXEL TIMELINE (297 frames, 25fps motion!)
     # =========================================================================
 
-    # PHASE 1 [0.00-1.80s] (36 x 50ms = 1800ms): Full blackout pacing preserved + 5x5 tile dust + ONLY 2 amber eyes
+    # PHASE 1 [0.00-1.80s] (36 x 50ms = 1800ms): Full blackout pacing preserved + 5x5 dust + ONLY 2 crisp amber eyes
     for k in range(36):
         u = k / 35.0
         if k == 24:
@@ -1009,33 +1063,40 @@ def main():
         durations.append(50)
         t += 0.050
 
-    diag_blackout_idx = 28
+    diag_wave_kick_idx = len(raw_frames) + 4  # verify sharp 2-eye kickoff + clean electric rim!
 
-    # PHASE 2 [1.80-3.60s] (45 x 40ms = 1800ms, 25fps): Smooth radial 5x5 LED-tile wave reveal from visor
+    # PHASE 2 [1.80-3.60s] (45 x 40ms = 1800ms, 25fps): Crisp crimson->gold->cyan 5x5 wave (ZERO muddy brown rim, crisp eyes!)
+    eye_rim_clear = smoothstep_arr((dist_eyes_tile - 18.0) / 18.0)
     for k in range(45):
         u = k / 44.0
         if k == 20:
             key_indices.append(len(raw_frames))
         wave_r = smoothstep(u) * 870.0
-        eff_dist = dist_eyes_tile + (tile_noise - 0.5) * 44.0
-        reveal = smoothstep_arr((wave_r - eff_dist) / 38.0)[:, :, None]
+        eff_dist = dist_eyes_tile + (tile_noise - 0.5) * 34.0
+        reveal = smoothstep_arr((wave_r - eff_dist) / 32.0)[:, :, None]
 
-        # Crisp electric gold + cyan/ice-white leading 5x5 tile spark rim
-        edge_band = np.exp(-(((eff_dist - (wave_r - 10.0)) / 12.0) ** 2)) * (1.0 - 0.28 * u)
-        cyan_spark = (edge_band * (tile_noise > 0.78))[:, :, None]
+        # Tight, punchy high-saturation rim (crimson trailing -> bright gold/cyan leading sparks, zero dim muddy brown!)
+        raw_ring = np.exp(-(((eff_dist - (wave_r - 7.0)) / 8.5) ** 2)) * (1.0 - 0.25 * u) * eye_rim_clear
+        ring_hi = (raw_ring ** 1.7)
+        crimson_trail = (np.exp(-(((eff_dist - (wave_r - 16.0)) / 10.0) ** 2)) ** 1.8) * (1.0 - 0.30 * u) * eye_rim_clear
+        cyan_spark = (ring_hi * (tile_noise > 0.68))[:, :, None]
+        gold_spark = (ring_hi * (tile_noise > 0.38))[:, :, None]
+
         frame = obsidian_canvas.astype(float) * (1.0 - reveal) + scene_start.astype(float) * reveal
-        frame += (edge_band * (0.28 + 0.50 * tile_noise))[:, :, None] * np.array([255.0, 150.0, 36.0])[None, None, :]
-        frame += cyan_spark * np.array([92.0, 236.0, 255.0])[None, None, :] * 0.95
+        frame += crimson_trail[:, :, None] * np.array([218.0, 42.0, 28.0])[None, None, :] * 0.65
+        frame += gold_spark * np.array([255.0, 206.0, 68.0])[None, None, :] * 0.85
+        frame += cyan_spark * np.array([96.0, 238.0, 255.0])[None, None, :] * 1.15
 
-        # Keep the 2 crisp amber eyes sharp right on top of wave kickoff!
-        frame += (feats["visor_halo"] * 0.45)[:, :, None] * np.array([255.0, 134.0, 32.0])[None, None, :]
-        frame += (feats["visor_core"] * 0.58)[:, :, None] * np.array([255.0, 240.0, 168.0])[None, None, :]
+        # Preserve crisp separated 2-eye slits cleanly right on top of wave kickoff!
+        eye_keep = (feats["visor_core"] * 0.92)[:, :, None]
+        frame = frame * (1.0 - eye_keep * 0.55) + np.array([255.0, 218.0, 108.0])[None, None, :] * eye_keep
+        frame += (feats["visor_halo"] * 0.32)[:, :, None] * np.array([255.0, 130.0, 28.0])[None, None, :]
 
         raw_frames.append(np.clip(frame, 0, 255).astype(np.uint8))
         durations.append(40)
         t += 0.040
 
-    diag_uncharged_idx = len(raw_frames) + 4  # crisp cold silver-steel glint check
+    diag_uncharged_idx = len(raw_frames) + 4  # verify 100% clean cold steel blade (zero crimson flame spine!)
 
     # PHASE 3 [3.60-7.80s] (84 x 50ms = 4200ms, 20fps): Cold silver glint -> blue-edge electric ignition + 3 pulses
     for k in range(84):
@@ -1043,7 +1104,6 @@ def main():
         if k in (18, 46, 74):
             key_indices.append(len(raw_frames))
         if u < 0.14:
-            # Crisp cold silver-steel blade + metallic glint climbing hilt -> tip before ignition!
             charge_u = -0.25
             glint_u = u / 0.14
         else:
@@ -1079,21 +1139,20 @@ def main():
 
     diag_charged_idx = len(raw_frames) - 8
 
-    # PHASE 4A [7.80-8.20s] (10 x 40ms = 400ms, 25fps): CUT 1 — HEAVY DOWNWARD CLEAVE (deserter_down.png) -> SINNER9 + taglines
-    # Wide downward-curving arc launching directly off his high-to-low katana swing across SINNER9
-    d_p0 = (212.0, 112.0)
-    d_ctrl = (500.0, 128.0)
-    d_p1 = (W - 14.0, 226.0)
-    diag_down_idx = len(raw_frames) + 4
-    for k in range(10):
-        u = k / 9.0
-        if k in (2, 4, 7):
+    # PHASE 4A [7.80-8.12s] (8 x 40ms = 320ms, 25fps): CUT 1 — HEAVY DOWNWARD CLEAVE (deserter_down) -> SINNER9 + taglines
+    # Anchored straight onto his downward blade flames at (232, 184) -> curves across SINNER9 (zero floating fireball, zero crouch pause!)
+    d_p0 = (232.0, 184.0)
+    d_ctrl = (485.0, 138.0)
+    d_p1 = (758.0, 196.0)
+    diag_down_idx = len(raw_frames) + 2
+    for k in range(8):
+        u = k / 7.0
+        if k in (1, 3, 6):
             key_indices.append(len(raw_frames))
-        head_u = min(1.0, smoothstep(min(1.0, 0.24 + u * 1.04)))
+        head_u = min(1.0, smoothstep(min(1.0, 0.34 + u * 0.82)))
         tip_x, _ = eval_bezier(d_p0, d_p1, d_ctrl, head_u)
-        front_x = tip_x if k < 9 else float(bx + bw + 80)
-        # Physical downward lunge drop
-        drop_x = 11.0 * math.sin(u * math.pi * 0.75) + 3.0
+        front_x = tip_x if k < 7 else float(bx + bw + 80)
+        drop_x = 12.0 * math.sin(u * math.pi * 0.72) + 3.0
         drop_y = 6.0 * smoothstep(u)
         frame = compose_scene(
             pose_key="down",
@@ -1101,36 +1160,43 @@ def main():
             pose_dy=drop_y,
             banner_mode="down_first",
             rev_front_x=front_x,
-            tag_alpha=smoothstep(max(0.0, (u - 0.28) / 0.72)),
+            tag_alpha=smoothstep(max(0.0, (u - 0.22) / 0.78)),
             t_global=t,
         )
-        frame = draw_crescent_slash_additive(frame, d_p0, d_p1, d_ctrl, u, max_w=11.5, seed=4.7, edge_sign=1.0)
+        # Brief 2-frame vertical cleave smear bridging high-guard blade tip down into downward pose!
+        if k < 2:
+            frame = draw_crescent_slash_additive(
+                frame, (246.0, 62.0), (262.0, 232.0), (294.0, 146.0),
+                0.42 + k * 0.32, max_w=8.5, seed=9.1, edge_sign=1.0, init_head=0.45,
+            )
+        frame = draw_crescent_slash_additive(
+            frame, d_p0, d_p1, d_ctrl, u, max_w=11.5, seed=4.7, edge_sign=1.0, init_head=0.34
+        )
         raw_frames.append(frame)
         durations.append(40)
         t += 0.040
 
-    # PHASE 4B [8.20-8.64s] (11 x 40ms = 440ms, 25fps): CUT 2 — RISING UPWARD WHIP (deserter_up.png) -> 6REBEL
-    # Opposite-curve rising arc launching straight off his low-to-high rising katana across 6REBEL
-    u_p0 = (218.0, 184.0)
-    u_ctrl = (445.0, 108.0)
-    u_p1 = (W - 14.0, float(by + int(row_split * 0.42)))
-    diag_up_idx = len(raw_frames) + 4
-    for k in range(11):
-        u = k / 10.0
-        if k in (2, 4, 7):
+    # PHASE 4B [8.12-8.48s] (9 x 40ms = 360ms, 25fps): CUT 2 — RISING UPWARD WHIP (deserter_up) -> squarely across 6REBEL!
+    # Anchored right onto deserter_up's blade edge at (224, 118) -> curves cleanly across 6REBEL (y=25..109) into high guard!
+    u_p0 = (224.0, 118.0)
+    u_ctrl = (480.0, 56.0)
+    u_p1 = (758.0, 52.0)
+    diag_up_idx = len(raw_frames) + 2
+    for k in range(9):
+        u = k / 8.0
+        if k in (1, 3, 6):
             key_indices.append(len(raw_frames))
-        head_u = min(1.0, smoothstep(min(1.0, 0.24 + u * 1.04)))
+        head_u = min(1.0, smoothstep(min(1.0, 0.34 + u * 0.82)))
         tip_x, _ = eval_bezier(u_p0, u_p1, u_ctrl, head_u)
-        front_x = tip_x if k < 9 else float(bx + bw + 80)
-        # Immediate rising lift straight into guard on the final 2 frames (zero crouch freeze!)
-        if k < 9:
+        front_x = tip_x if k < 7 else float(bx + bw + 80)
+        if k < 7:
             p_key = "up"
             lift_x = 10.0 * math.sin(u * math.pi * 0.85) + 2.0
-            lift_y = 5.0 - 10.0 * smoothstep(u)
+            lift_y = 4.0 - 9.0 * smoothstep(u)
         else:
             p_key = "guard"
-            lift_x = 6.0 * (1.0 - (k - 8) / 3.0)
-            lift_y = -4.0 * (1.0 - (k - 8) / 3.0)
+            lift_x = 6.0 * (1.0 - (k - 6) / 3.0)
+            lift_y = -4.0 * (1.0 - (k - 6) / 3.0)
         frame = compose_scene(
             pose_key=p_key,
             pose_dx=lift_x,
@@ -1139,15 +1205,17 @@ def main():
             rev_front_x=front_x,
             tag_alpha=1.0,
             charge_u=1.15,
-            pulse_boost=0.55 if p_key == "guard" else 0.0,
+            pulse_boost=0.58 if p_key == "guard" else 0.0,
             t_global=t,
         )
-        frame = draw_crescent_slash_additive(frame, u_p0, u_p1, u_ctrl, u, max_w=11.0, seed=1.3, edge_sign=-1.0)
+        frame = draw_crescent_slash_additive(
+            frame, u_p0, u_p1, u_ctrl, u, max_w=11.0, seed=1.3, edge_sign=-1.0, init_head=0.34
+        )
         raw_frames.append(frame)
         durations.append(40)
         t += 0.040
 
-    # PHASE 4C [8.64-8.80s] (4 x 40ms = 160ms, 25fps): Crisp rising recoil settle into high guard
+    # PHASE 4C [8.48-8.64s] (4 x 40ms = 160ms, 25fps): Snappy high-guard follow-through settle
     settle_dx = [4.0, 2.0, 1.0, 0.0]
     settle_dy = [-3.0, -1.5, -0.5, 0.0]
     for k in range(4):
@@ -1165,32 +1233,49 @@ def main():
         durations.append(40)
         t += 0.040
 
-    # PHASE 5 [8.80-14.08s] (66 x 80ms = 5280ms): Hero hold — blazing 5x5 6REBEL / SINNER9 + live cyan/gold electric blade
-    for k in range(66):
-        u = k / 65.0
-        if k in (14, 34, 54):
+    # PHASE 5 [8.64-14.08s] (76 x 70ms + 2 x 60ms = 5440ms): Living Hero Hold — brisker 14fps crackling electricity + dual sheen!
+    hold_durs = [70] * 76 + [60] * 2
+    for k, ms in enumerate(hold_durs):
+        u = k / (len(hold_durs) - 1)
+        if k in (16, 40, 64):
             key_indices.append(len(raw_frames))
-        breath = math.sin(u * math.pi * 4.0) * 1.0
-        sheen = (u - 0.22) / 0.42 if 0.22 <= u <= 0.74 else -1.0
+        breath = math.sin(u * math.pi * 4.0) * 1.1
+        # Two vivid metallic sweeps across 6REBEL / SINNER9: warm gold (u=0.14..0.46) + electric cyan glint (u=0.60..0.88)
+        sheen = -1.0
+        sh_cyan = False
+        if 0.14 <= u <= 0.46:
+            sheen = (u - 0.14) / 0.32 * 1.25
+        elif 0.60 <= u <= 0.88:
+            sheen = (u - 0.60) / 0.28 * 1.25
+            sh_cyan = True
+
+        # Periodic live electric surge pulses during the hold so the katana feels fiercely alive!
+        h_pulse = 0.0
+        for pt in (0.28, 0.72):
+            if abs(u - pt) < 0.07:
+                h_pulse = math.cos(((u - pt) / 0.07) * (math.pi * 0.5)) ** 2 * 0.55
+
         frame = compose_scene(
             pose_key="guard",
             pose_dy=breath,
             banner_mode="lit",
             tag_alpha=1.0,
             sheen_u=sheen,
+            sheen_cyan=sh_cyan,
             charge_u=1.15,
+            pulse_boost=h_pulse,
             t_global=t,
         )
-        vp = 0.14 + 0.12 * (0.5 + 0.5 * math.sin(u * math.pi * 6.0))
+        vp = 0.14 + 0.14 * (0.5 + 0.5 * math.sin(u * math.pi * 6.0))
         frame = np.clip(
             frame.astype(float) + (feats["visor_halo"] * vp)[:, :, None] * np.array([255.0, 144.0, 38.0])[None, None, :],
             0, 255,
         ).astype(np.uint8)
         raw_frames.append(frame)
-        durations.append(80)
-        t += 0.080
+        durations.append(ms)
+        t += ms / 1000.0
 
-    # PHASE 6 [14.08-15.38s] (31 x 40ms + 1 x 60ms = 1300ms, 25fps): Reverse 5x5 tile-by-tile dissolve -> 2 amber eyes linger
+    # PHASE 6 [14.08-15.38s] (31 x 40ms + 1 x 60ms = 1300ms, 25fps): Reverse 5x5 tile dissolve -> 2 amber eyes linger
     end_clean = raw_frames[-1].astype(float)
     rev_durs = [40] * 31 + [60]
     for k, ms in enumerate(rev_durs):
@@ -1199,10 +1284,10 @@ def main():
             key_indices.append(len(raw_frames))
         thresh = smoothstep(u) * 1.22 - 0.08
         keep = smoothstep_arr((dissolve_field - thresh) / 0.14)[:, :, None]
-        ember_edge = np.exp(-(((dissolve_field - thresh) / 0.045) ** 2)) * (1.0 - u) * 0.58
+        ember_edge = (np.exp(-(((dissolve_field - thresh) / 0.042) ** 2)) ** 1.5) * (1.0 - u) * 0.70
 
         frame = obsidian_canvas.astype(float) * (1.0 - keep) + end_clean * keep
-        frame += ember_edge[:, :, None] * np.array([255.0, 136.0, 36.0])[None, None, :]
+        frame += ember_edge[:, :, None] * np.array([255.0, 142.0, 34.0])[None, None, :]
 
         eye_hold = max(0.0, 1.0 - smoothstep(max(0.0, (u - 0.58) / 0.42)))
         if eye_hold > 0.02:
@@ -1213,7 +1298,8 @@ def main():
         durations.append(ms)
         t += ms / 1000.0
 
-    # Global 256-color palette anchored with Magma-Gold, Electric Cyan/Ice-White, and Cold Silver-Steel ramps
+    assert sum(durations) == 15380, f"Timeline mismatch: {sum(durations)} ms != 15380 ms"
+
     sample_idxs = sorted(set(list(np.linspace(0, len(raw_frames) - 1, 16, dtype=int)) + key_indices))
     anchor = make_palette_anchor(W)
     strip = np.vstack([raw_frames[i] for i in sample_idxs] + [anchor, anchor, anchor])
@@ -1223,16 +1309,16 @@ def main():
         for arr in raw_frames
     ]
 
-    # Save 5-row quantized verification sheet (do not commit)
+    # Save 5-row quantized verify sheet (do not commit)
     diag = np.vstack([
-        np.array(q_frames[diag_blackout_idx].convert("RGB")),
+        np.array(q_frames[diag_wave_kick_idx].convert("RGB")),
         np.array(q_frames[diag_uncharged_idx].convert("RGB")),
         np.array(q_frames[diag_charged_idx].convert("RGB")),
         np.array(q_frames[diag_down_idx].convert("RGB")),
         np.array(q_frames[diag_up_idx].convert("RGB")),
     ])
     Image.fromarray(diag, mode="RGB").save("debug_precision_check.png")
-    print("Saved debug_precision_check.png (5-row check: 2 eyes / cold steel glint / electric blade / down cut / up cut).")
+    print("Saved debug_precision_check.png (5-row check: wave kickoff / clean cold steel / live electricity / down cut / up cut).")
 
     q_frames[0].save(
         OUTPUT_PATH,
