@@ -403,16 +403,17 @@ def draw_dust_cloud(draw, x, y, prog):
     draw.rectangle([x - r + 3, y - r - 1, x + r - 2, y + 1], fill=col)
 
 
-def draw_top_entry_pulse(draw, sx, pulse_prog):
+def draw_left_entry_pulse(draw, sy, pulse_prog):
+    """Faint red warning pulse on the left border during the 1-second travel beat."""
     if not (0.0 <= pulse_prog <= 1.0):
         return
     env = math.sin(pulse_prog * math.pi)
     c_out = lerp_color(PANEL_BG, MAGMA_CRIMSON, env)
     c_in = lerp_color(PANEL_BG, WHITE_HOT, env)
-    w = int(6 + env * 12)
-    draw.line([(sx - w, 20), (sx + w, 20)], fill=c_out, width=3)
-    draw.rectangle([sx - 2, 19, sx + 2, 23], fill=c_in)
-    draw.line([(sx, 24), (sx, 24 + int(env * 14))], fill=c_out, width=1)
+    h = int(6 + env * 12)
+    draw.line([(22, sy - h), (22, sy + h)], fill=c_out, width=3)
+    draw.rectangle([20, sy - 2, 24, sy + 2], fill=c_in)
+    draw.line([(25, sy), (25 + int(env * 24), sy)], fill=c_out, width=1)
 
 
 def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global):
@@ -420,19 +421,19 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
     if fade <= 0.04:
         return
 
-    src_y = 20
+    src_x = 22
     sweep_u = min(1.0, lock_prog / 0.16)
-    cur_y = int(src_y + (scope_y - src_y) * sweep_u)
+    cur_x = int(src_x + (scope_x - src_x) * sweep_u)
 
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
-    ld.line([(scope_x, src_y), (scope_x, cur_y)], fill=(255, 48, 36, int(92 * fade)), width=5)
-    ld.line([(scope_x, src_y), (scope_x, cur_y)], fill=(255, 110, 48, int(190 * fade)), width=2)
-    ld.line([(scope_x, src_y), (scope_x, cur_y)], fill=(255, 244, 220, int(235 * fade)), width=1)
+    ld.line([(src_x, scope_y), (cur_x, scope_y)], fill=(255, 48, 36, int(92 * fade)), width=5)
+    ld.line([(src_x, scope_y), (cur_x, scope_y)], fill=(255, 110, 48, int(195 * fade)), width=2)
+    ld.line([(src_x, scope_y), (cur_x, scope_y)], fill=(255, 244, 220, int(235 * fade)), width=1)
 
     if lock_prog >= 0.15:
         lu = (lock_prog - 0.15) / 0.85
-        scale = 1.72 - 0.72 * min(1.0, lu * 3.2)
+        scale = 1.45 - 0.45 * min(1.0, lu * 3.2)
         r_scope = int(34 * scale)
         ld.ellipse(
             [scope_x - r_scope - 6, scope_y - r_scope - 6, scope_x + r_scope + 6, scope_y + r_scope + 6],
@@ -446,12 +447,12 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
     frame.paste(layer, (0, 0), layer)
 
     if fade > 0.25:
-        draw.rectangle([scope_x - 3, src_y - 1, scope_x + 3, src_y + 3], fill=lerp_color(PANEL_BG, SOLAR_ORANGE, fade))
-        draw.rectangle([scope_x - 1, src_y, scope_x + 1, src_y + 2], fill=lerp_color(PANEL_BG, WHITE_HOT, fade))
+        draw.rectangle([src_x - 1, scope_y - 3, src_x + 3, scope_y + 3], fill=lerp_color(PANEL_BG, SOLAR_ORANGE, fade))
+        draw.rectangle([src_x, scope_y - 1, src_x + 2, scope_y + 1], fill=lerp_color(PANEL_BG, WHITE_HOT, fade))
 
     if lock_prog >= 0.15 and fade > 0.15:
         lu = (lock_prog - 0.15) / 0.85
-        scale = 1.72 - 0.72 * min(1.0, lu * 3.2)
+        scale = 1.45 - 0.45 * min(1.0, lu * 3.2)
         blink = (1.0 if int(t_global * 14) % 4 != 0 else 0.55) * fade
         r_scope = int(34 * scale)
         r_inner = int(12 * scale)
@@ -464,7 +465,7 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
         draw.line([(scope_x - r_scope - 8, scope_y), (scope_x - 5, scope_y)], fill=c_out, width=1)
         draw.line([(scope_x + 5, scope_y), (scope_x + r_scope + 8, scope_y)], fill=c_out, width=1)
         draw.line([(scope_x, scope_y - r_scope - 6), (scope_x, scope_y - 5)], fill=c_out, width=1)
-        draw.line([(scope_x, scope_y + 5), (scope_x, scope_y + r_scope + 8)], fill=c_out, width=1)
+        draw.line([(scope_x, scope_y + 5), (scope_x, scope_y + r_scope + 6)], fill=c_out, width=1)
         for step in (14, 24):
             if step < r_scope:
                 draw.line([(scope_x - step, scope_y - 2), (scope_x - step, scope_y + 2)], fill=c_gold, width=1)
@@ -473,20 +474,26 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
 
         draw.rectangle([scope_x - 2, scope_y - 2, scope_x + 2, scope_y + 2], fill=lerp_color(PANEL_BG, WHITE_HOT, fade))
 
-        # High-contrast callout strictly below y=114 separator
-        bx = scope_x + r_scope + 14
-        by = 130
-        draw.line([(scope_x + int(r_scope * 0.72), scope_y - int(r_scope * 0.55)), (bx, by + 9)], fill=c_out, width=1)
+        # Tight tactical callout badge above the horizontal beam on the left side
+        bx, by = 64, 132
+        bw, bh = 151, 17
+        draw.line(
+            [(bx + bw, by + bh // 2), (scope_x - int(r_scope * 0.78), scope_y - int(r_scope * 0.50))],
+            fill=c_out,
+            width=1,
+        )
         tag_fg = lerp_color(PANEL_BG, WHITE_HOT if int(t_global * 10) % 2 == 0 else GOLD_BRIGHT, fade)
         tag_bd = lerp_color(PANEL_BG, SOLAR_ORANGE if int(t_global * 10) % 2 == 0 else MAGMA_CRIMSON, fade)
-        draw.rectangle([bx, by, bx + 188, by + 18], fill=(32, 11, 13), outline=tag_bd, width=1)
-        draw_pixel_text(draw, bx + 7, by + 6, "[LOCK // GOBLIN_DAEMON]", tag_fg, scale=1)
+        draw.rectangle([bx, by, bx + bw, by + bh], fill=(32, 11, 13), outline=tag_bd, width=1)
+        draw_pixel_text(draw, bx + 7, by + 5, "[LOCK // GOBLIN_DAEMON]", tag_fg, scale=1)
 
-        # Harmless warning spark pop right beside his notched ear
+        # Harmless warning graze spark exiting to the right past his hood
         if 0.58 <= lu <= 0.86:
             su = (lu - 0.58) / 0.28
-            px, py = scope_x + 22, scope_y - 18
-            rad = int(4 + su * 13)
+            px, py = scope_x + 28 + int(su * 16), scope_y - 4
+            tail_x = max(scope_x + 12, px - 22)
+            draw.line([(tail_x, py), (px, py)], fill=GOLD_BRIGHT if su < 0.55 else SOLAR_ORANGE, width=1)
+            rad = int(4 + su * 11)
             scol = WHITE_HOT if su < 0.35 else (GOLD_BRIGHT if su < 0.7 else SOLAR_ORANGE)
             for ang in (0.2, 1.3, 2.5, 3.8, 5.1):
                 x0, y0 = px + math.cos(ang) * (rad * 0.35), py + math.sin(ang) * (rad * 0.35)
@@ -539,7 +546,7 @@ def main():
         oof_pos=None,
         entry_pulse=-1.0,
         scope_prog=-1.0,
-        scope_center=(SCOPE_GAP_X, 174),
+        scope_center=(SCOPE_GAP_X, 165),
         dust_list=(),
         sparks=(),
         ms=80,
@@ -619,7 +626,7 @@ def main():
                 draw.rectangle([int(spx), int(spy), int(spx) + 2, int(spy) + 2], fill=scol)
 
         if 0.0 <= entry_pulse <= 1.0:
-            draw_top_entry_pulse(draw, SCOPE_GAP_X, entry_pulse)
+            draw_left_entry_pulse(draw, 165, entry_pulse)
 
         if 0.0 <= scope_prog <= 1.0:
             draw_straight_scope_lock(frame, draw, int(scope_center[0]), int(scope_center[1]), scope_prog, t_global)
@@ -719,7 +726,7 @@ def main():
         if k == 4:
             key_indices.append(len(raw_frames))
         fx = 512 + (322 - 512) * (u ** 0.85)
-        fy = 96 + (136 - 96) * (u ** 1.15) - 16 * math.sin(u * math.pi)
+        fy = 108 + (136 - 108) * (u ** 1.10) + 12 * math.sin(u * math.pi)
         spks = [
             (fx + math.cos(a + k) * (8 + u * 12), fy + math.sin(a + k) * (8 + u * 10), GOLD_BRIGHT if i % 2 == 0 else SOLAR_ORANGE)
             for i, a in enumerate([0.4, 2.0, 3.6, 5.1])
@@ -870,13 +877,13 @@ def main():
         render_frame(
             t,
             streak_state="stolen",
-            footer_log="[!!] TOP-HUD OVERRIDE: STRAIGHT-ON SCOPE LOCK ON GOBLIN_DAEMON",
+            footer_log="[!!] TRIGUN OVERRIDE: HORIZONTAL LOCK ON GOBLIN_DAEMON",
             footer_col=WHITE_HOT if 0.16 < u < 0.88 else SOLAR_ORANGE,
             pose_name="glance",
             gob_cx=346 + shiver_x,
             coin_pos=(450, FLOOR_Y - 9, 0.25),
             scope_prog=u,
-            scope_center=(SCOPE_GAP_X, 172),
+            scope_center=(SCOPE_GAP_X, 165),
             ms=90,
         )
         t += 0.090
