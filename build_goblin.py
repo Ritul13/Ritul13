@@ -2,10 +2,11 @@ from collections import deque
 import json
 import math
 import os
+import re
 import sys
 import urllib.request
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 SHEET1_PATH = "goblin_v3_sheet1.png"
 SHEET2_PATH = "goblin_v3_sheet2.png"
@@ -17,8 +18,9 @@ TOKEN = os.environ.get("GITHUB_TOKEN", "")
 W, H = 800, 280
 FLOOR_Y = 234
 SCOPE_GAP_X = 358  # Open gap between PEAK value and "| STREAK:"
+STREAK_FLAME_XY = (512, 96)
 
-# Magma Pixel HUD Palette (locked to build_trigun.py)
+# Magma Pixel HUD Palette (matched to header_unified.gif & trigun_contrib.gif)
 BG_TOP = (10, 8, 10)
 BG_BOT = (30, 10, 12)
 PANEL_BG = (16, 10, 12)
@@ -26,14 +28,15 @@ GRID_LINE = (24, 13, 15)
 BORDER_EMBER = (148, 48, 32)
 BORDER_DIM = (78, 26, 20)
 MAGMA_CRIMSON = (212, 42, 34)
+TEXT_ALERT = (252, 96, 76)  # Higher contrast alert log for small README scale
 SOLAR_ORANGE = (255, 106, 26)
 GOLD_BRIGHT = (255, 213, 107)
 WHITE_HOT = (255, 248, 224)
-TEXT_MUTED = (168, 146, 138)
+TEXT_MUTED = (182, 158, 148)
 DUST_LIGHT = (192, 174, 156)
 DUST_MID = (126, 104, 92)
 DUST_DARK = (66, 48, 44)
-GREEN_OK = (106, 212, 132)
+GREEN_OK = (118, 224, 142)
 
 # Extended 5x7 Pixel Font
 FONT_5X7 = {
@@ -123,60 +126,124 @@ def smoothstep(u):
     return u * u * (3.0 - 2.0 * u)
 
 
-def fetch_github_stats(username, token):
-    """Pull real live commits, peak day & streak via GitHub GraphQL API."""
-    if not token:
-        print("No GITHUB_TOKEN found — using local preview stats (40 / 20 / 4).")
-        return 40, 20, 4
+def apply_shake(arr, dx, dy):
+    dx, dy = int(round(dx)), int(round(dy))
+    if dx == 0 and dy == 0:
+        return arr
+    out = np.empty_like(arr)
+    out[:] = BG_TOP
+    h, w = arr.shape[:2]
+    sy0, sy1 = max(0, -dy), min(h, h - dy)
+    sx0, sx1 = max(0, -dx), min(w, w - dx)
+    dy0, dx0 = max(0, dy), max(0, dx)
+    out[dy0 : dy0 + (sy1 - sy0), dx0 : dx0 + (sx1 - sx0)] = arr[sy0:sy1, sx0:sx1]
+    return out
 
-    query = """
-    query($login: String!) {
-      user(login: $login) {
-        contributionsCollection {
-          contributionCalendar {
-            totalContributions
-            weeks {
-              contributionDays {
-                contributionCount
+
+def fetch_github_stats(username, token):
+    """Pull live commits, peak day & streak (GraphQL -> public GitHub calendar -> offline fallback)."""
+    all_days = []
+
+    if token:
+        try:
+            query = """
+            query($login: String!) {
+              user(login: $login) {
+                contributionsCollection {
+                  contributionCalendar {
+                    totalContributions
+                    weeks {
+                      contributionDays {
+                        contributionCount
+                      }
+                    }
+                  }
+                }
               }
             }
-          }
-        }
-      }
-    }
-    """
-    payload = json.dumps({"query": query, "variables": {"login": username}}).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.github.com/graphql",
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "Ritul13-Goblin-Daemon-v3",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+            """
+            payload = json.dumps({"query": query, "variables": {"login": username}}).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.github.com/graphql",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "Ritul13-Goblin-Daemon-v3",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            cal = data["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+            total = int(cal["totalContributions"])
+            all_days = [int(d["contributionCount"]) for w in cal["weeks"] for d in w["contributionDays"]]
+            peak = max(all_days) if all_days else 0
+            streak = 0
+            for count in reversed(all_days):
+                if count > 0:
+                    streak += 1
+                elif streak > 0:
+                    break
+            if streak == 0:
+                cur = best = 0
+                for count in all_days:
+                    cur = cur + 1 if count > 0 else 0
+                    best = max(best, cur)
+                streak = best
+            print(f"Fetched live stats via GraphQL ({username}): COMMITS={total}, PEAK={peak}, STREAK={streak}D")
+            return total, peak, streak
+        except Exception as exc:
+            print(f"GraphQL fetch skipped ({exc}); trying public GitHub contributions page...")
 
-    cal = data["data"]["user"]["contributionsCollection"]["contributionCalendar"]
-    total = int(cal["totalContributions"])
-    all_days = [d["contributionCount"] for w in cal["weeks"] for d in w["contributionDays"]]
-    peak = max(all_days) if all_days else 0
+    try:
+        req = urllib.request.Request(
+            f"https://github.com/users/{username}/contributions",
+            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Ritul13-Goblin-HUD"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
 
-    streak = 0
-    for count in reversed(all_days):
-        if count > 0:
-            streak += 1
-        elif streak > 0:
-            break
-    if streak == 0:
-        cur = best = 0
-        for count in all_days:
-            cur = cur + 1 if count > 0 else 0
-            best = max(best, cur)
-        streak = best
+        tip_counts = {}
+        for m in re.finditer(r'<tool-tip[^>]*for="([^"]+)"[^>]*>(.*?)</tool-tip>', html, re.S):
+            tid, txt = m.group(1), m.group(2).strip()
+            cm = re.search(r"(\d+)\s+contribution", txt)
+            tip_counts[tid] = int(cm.group(1)) if cm else 0
 
-    return total, peak, streak
+        rows = []
+        for m in re.finditer(r"<td\b([^>]+)>", html):
+            attrs = m.group(1)
+            dm = re.search(r'data-date="(\d{4}-\d{2}-\d{2})"', attrs)
+            lm = re.search(r'data-level="([0-4])"', attrs)
+            im = re.search(r'id="([^"]+)"', attrs)
+            if dm and lm:
+                lvl = int(lm.group(1))
+                cnt = tip_counts.get(im.group(1), lvl * 2 if lvl > 0 else 0) if im else (lvl * 2 if lvl > 0 else 0)
+                rows.append((dm.group(1), cnt))
+
+        rows.sort(key=lambda x: x[0])
+        if rows:
+            all_days = [c for _, c in rows]
+            total = sum(all_days)
+            peak = max(all_days)
+            streak = 0
+            idx = len(all_days) - 1
+            if idx >= 0 and all_days[idx] == 0:
+                idx -= 1
+            while idx >= 0 and all_days[idx] > 0:
+                streak += 1
+                idx -= 1
+            if streak == 0:
+                cur = best = 0
+                for count in all_days:
+                    cur = cur + 1 if count > 0 else 0
+                    best = max(best, cur)
+                streak = best
+            print(f"Scraped live stats ({username}): COMMITS={total}, PEAK={peak}, STREAK={streak}D")
+            return total, peak, streak
+    except Exception as exc:
+        print(f"Public scrape unavailable ({exc}); using offline preview stats (35 / 20 / 5).")
+
+    return 35, 20, 5
 
 
 def clean_sprite_region(rgba_arr, target_h):
@@ -217,7 +284,6 @@ def clean_sprite_region(rgba_arr, target_h):
                     q.append((ny, nx))
         fg = ~is_bg
 
-        # Remove enclosed pure-white background cavities (>=80px) between arms/sack
         rgb = arr[:, :, :3]
         pure_w = fg & (rgb.min(axis=2) >= 246) & ((rgb.max(axis=2) - rgb.min(axis=2)) <= 8)
         wvis = np.zeros((qh, qw), dtype=bool)
@@ -238,7 +304,6 @@ def clean_sprite_region(rgba_arr, target_h):
                         for cy, cx in comp:
                             fg[cy, cx] = False
 
-    # Keep genuine sprite elements (>=45px, preserves flying coins), drop tiny specks
     visited = np.zeros((qh, qw), dtype=bool)
     clean_fg = np.zeros((qh, qw), dtype=bool)
     for sy in range(qh):
@@ -277,6 +342,58 @@ def clean_sprite_region(rgba_arr, target_h):
     return Image.fromarray(ra, mode="RGBA")
 
 
+def match_goblin_green_tones(poses):
+    """
+    Equalize goblin green skin luminance across all 9 poses so darker poses (like proud)
+    match the brighter core poses without altering red bandana, brown sack, eyes, or outlines.
+    """
+    pose_keys = ["peek_l", "snatch", "proud", "sneak", "trip", "glance", "windup", "bolt_a", "bolt_b"]
+    ref_keys = ["snatch", "sneak", "glance", "bolt_a", "peek_l"]
+    stats = {}
+
+    for k in pose_keys:
+        arr = np.array(poses[k], dtype=np.uint8)
+        r = arr[:, :, 0].astype(float)
+        g = arr[:, :, 1].astype(float)
+        b = arr[:, :, 2].astype(float)
+        a = arr[:, :, 3] > 200
+        skin = a & (g > r * 1.07) & (g > b * 1.14) & (g > 40.0)
+        if skin.sum() >= 50:
+            lum = 0.299 * r[skin] + 0.587 * g[skin] + 0.114 * b[skin]
+            stats[k] = (float(np.median(lum)), skin)
+
+    ref_lums = [stats[k][0] for k in ref_keys if k in stats]
+    if not ref_lums:
+        return poses
+    target_lum = float(np.median(ref_lums))
+
+    report = []
+    for k in pose_keys:
+        if k not in stats:
+            continue
+        cur_lum, skin = stats[k]
+        gain = float(np.clip(target_lum / max(cur_lum, 1.0), 0.88, 1.38))
+        if abs(gain - 1.0) > 0.04:
+            arr = np.array(poses[k], dtype=np.uint8)
+            w = np.array(
+                Image.fromarray(np.where(skin, 255, 0).astype(np.uint8), mode="L").filter(
+                    ImageFilter.GaussianBlur(radius=0.8)
+                ),
+                dtype=float,
+            ) / 255.0
+            rgb_f = arr[:, :, :3].astype(float)
+            scale_m = 1.0 + (gain - 1.0) * w[:, :, None]
+            arr[:, :, :3] = np.clip(rgb_f * scale_m, 0, 255).astype(np.uint8)
+            poses[k] = Image.fromarray(arr, mode="RGBA")
+            report.append(f"{k}:{cur_lum:.0f}->{cur_lum*gain:.0f}(x{gain:.2f})")
+        else:
+            report.append(f"{k}:{cur_lum:.0f}(ok)")
+
+    poses["peek_r"] = poses["peek_l"].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    print(f"Skin-tone balance (target lum={target_lum:.0f}): " + ", ".join(report))
+    return poses
+
+
 def load_all_goblin_poses():
     for p in (SHEET1_PATH, SHEET2_PATH, BOLT_B_PATH):
         if not os.path.exists(p):
@@ -292,10 +409,6 @@ def load_all_goblin_poses():
 
     ab = np.array(Image.open(BOLT_B_PATH).convert("RGBA"), dtype=np.uint8)
 
-    # Mapped exactly to the new red-bandana v3 sheets:
-    #   sheet1: TL=peek_l, TR=snatch, BL=proud, BR=sneak
-    #   sheet2: TL=trip,   TR=glance, BL=windup, BR=bolt_a
-    #   bolt_b: standalone high-knee passing stride
     peek_l = clean_sprite_region(a1[0:my1, 0:mx1], target_h=64)
     poses = {
         "peek_l": peek_l,
@@ -309,12 +422,12 @@ def load_all_goblin_poses():
         "bolt_a": clean_sprite_region(a2[my2:h2, mx2:w2], target_h=106),
         "bolt_b": clean_sprite_region(ab, target_h=106),
     }
+    poses = match_goblin_green_tones(poses)
     print("Extracted 9 rugged-cute v3 goblin poses:", {k: v.size for k, v in poses.items() if k != "peek_r"})
     return poses
 
 
 def transform_sprite(spr_rgba, sx=1.0, sy=1.0, angle_deg=0.0):
-    """Apply smooth squash/stretch & tilt while preserving crisp dark pixel outlines."""
     if abs(sx - 1.0) < 0.01 and abs(sy - 1.0) < 0.01 and abs(angle_deg) < 0.25:
         return spr_rgba
     w = max(1, int(round(spr_rgba.width * sx)))
@@ -330,7 +443,6 @@ def transform_sprite(spr_rgba, sx=1.0, sy=1.0, angle_deg=0.0):
 
 
 def build_base_terminal():
-    """Chamfered Magma Terminal window matching Trigun's dark obsidian-to-crimson HUD."""
     y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
     top = np.array(BG_TOP, dtype=float)
     bot = np.array(BG_BOT, dtype=float)
@@ -357,7 +469,11 @@ def build_base_terminal():
     draw_pixel_text(draw, 92, 31, "RITUL13@6REBELSINNER9 : ~/STATS", GOLD_BRIGHT, scale=1)
     draw_pixel_text(draw, W - 36, 31, "DAEMON // GOBLIN_HEIST", SOLAR_ORANGE, scale=1, align="right")
 
+    # Grounded terminal floor rail with subtle tread notches
     draw.line([(36, FLOOR_Y), (W - 36, FLOOR_Y)], fill=BORDER_DIM, width=1)
+    for nx in range(44, W - 40, 24):
+        draw.line([(nx, FLOOR_Y + 1), (nx + 5, FLOOR_Y + 1)], fill=(42, 18, 17), width=1)
+
     for cx, cy, dx, dy in [(30, 56, 7, 7), (W - 30, 56, -7, 7), (30, H - 28, 7, -7), (W - 30, H - 28, -7, -7)]:
         draw.line([(cx, cy), (cx + dx, cy)], fill=SOLAR_ORANGE, width=1)
         draw.line([(cx, cy), (cx, cy + dy)], fill=SOLAR_ORANGE, width=1)
@@ -403,8 +519,58 @@ def draw_dust_cloud(draw, x, y, prog):
     draw.rectangle([x - r + 3, y - r - 1, x + r - 2, y + 1], fill=col)
 
 
+def draw_impact_slash(draw, cx, cy, stage):
+    """Crisp 3-frame bright amber/crimson kinetic slash & starburst on the OOF! trip."""
+    if stage == 0:
+        draw.line([(cx - 32, cy - 28), (cx + 30, cy + 22)], fill=MAGMA_CRIMSON, width=7)
+        draw.line([(cx - 30, cy - 26), (cx + 28, cy + 20)], fill=SOLAR_ORANGE, width=4)
+        draw.line([(cx - 26, cy - 22), (cx + 24, cy + 16)], fill=WHITE_HOT, width=2)
+        for ang, ln in ((0.2, 22), (1.1, 18), (2.2, 20), (3.4, 24), (4.5, 17), (5.5, 21)):
+            draw.line([
+                (cx + math.cos(ang) * 5, cy + math.sin(ang) * 5),
+                (cx + math.cos(ang) * ln, cy + math.sin(ang) * ln),
+            ], fill=GOLD_BRIGHT if ln > 20 else SOLAR_ORANGE, width=2)
+        draw.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=WHITE_HOT, outline=GOLD_BRIGHT)
+    elif stage == 1:
+        draw.line([(cx - 26, cy - 22), (cx + 32, cy + 24)], fill=MAGMA_CRIMSON, width=4)
+        draw.line([(cx - 22, cy - 18), (cx + 28, cy + 20)], fill=GOLD_BRIGHT, width=2)
+        for ang, ln in ((0.4, 28), (1.5, 22), (2.7, 25), (3.9, 27), (5.0, 23)):
+            x0 = cx + math.cos(ang) * 12
+            y0 = cy + math.sin(ang) * 12
+            x1 = cx + math.cos(ang) * ln
+            y1 = cy + math.sin(ang) * ln
+            draw.line([(x0, y0), (x1, y1)], fill=SOLAR_ORANGE, width=1)
+    elif stage == 2:
+        for ang, rad in ((0.3, 30), (1.4, 26), (2.6, 32), (3.8, 28), (4.9, 30), (5.8, 25)):
+            sx = int(cx + math.cos(ang) * rad)
+            sy = int(cy + math.sin(ang) * rad)
+            draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=SOLAR_ORANGE if rad > 28 else MAGMA_CRIMSON)
+
+
+def draw_speech_tag(draw, x, y, text, fade=1.0):
+    """Crisp scale=2 comic speech callout matching OOF! readability."""
+    if fade <= 0.08:
+        return
+    pad_x, pad_y = 7, 5
+    tw = len(text) * 12 - 2
+    bw, bh = tw + pad_x * 2, 14 + pad_y * 2
+    x = max(38, min(W - 38 - bw, int(x)))
+    y = max(120, min(FLOOR_Y - bh - 12, int(y)))
+
+    bg = lerp_color(PANEL_BG, (36, 13, 16), fade)
+    bd = lerp_color(PANEL_BG, GOLD_BRIGHT, fade)
+    fg = lerp_color(PANEL_BG, WHITE_HOT, fade)
+    sh = lerp_color(PANEL_BG, (14, 6, 8), fade)
+
+    draw.rectangle([x, y, x + bw, y + bh], fill=bg, outline=bd, width=1)
+    # Tiny speech tail pointing down-left toward the smirking goblin
+    draw.polygon([(x + 6, y + bh), (x + 16, y + bh), (x + 2, y + bh + 7)], fill=bg)
+    draw.line([(x + 6, y + bh), (x + 2, y + bh + 7)], fill=bd, width=1)
+    draw.line([(x + 16, y + bh), (x + 2, y + bh + 7)], fill=bd, width=1)
+    draw_pixel_text(draw, x + pad_x, y + pad_y, text, fg, scale=2, shadow=sh)
+
+
 def draw_left_entry_pulse(draw, sy, pulse_prog):
-    """Faint red warning pulse on the left border during the 1-second travel beat."""
     if not (0.0 <= pulse_prog <= 1.0):
         return
     env = math.sin(pulse_prog * math.pi)
@@ -416,10 +582,7 @@ def draw_left_entry_pulse(draw, sy, pulse_prog):
     draw.line([(25, sy), (25 + int(env * 28), sy)], fill=c_out, width=2)
 
 
-
-
 def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global):
-    """Dead-flat horizontal sniper laser entering from the left border (x=22)."""
     fade = 1.0 if lock_prog < 0.85 else max(0.0, (1.0 - lock_prog) / 0.15)
     if fade <= 0.04:
         return
@@ -477,7 +640,6 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
 
         draw.rectangle([scope_x - 2, scope_y - 2, scope_x + 2, scope_y + 2], fill=lerp_color(PANEL_BG, WHITE_HOT, fade))
 
-        # Tactical badge above the horizontal beam on the left
         bx, by = 64, 132
         bw, bh = 151, 17
         draw.line(
@@ -490,7 +652,6 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
         draw.rectangle([bx, by, bx + bw, by + bh], fill=(32, 11, 13), outline=tag_bd, width=1)
         draw_pixel_text(draw, bx + 7, by + 5, "[LOCK // GOBLIN_DAEMON]", tag_fg, scale=1)
 
-        # Harmless grazing spark exiting right past his hood
         if 0.58 <= lu <= 0.86:
             su = (lu - 0.58) / 0.28
             px, py = scope_x + 28 + int(su * 16), scope_y - 4
@@ -504,8 +665,6 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
                 draw.line([(x0, y0), (x1, y1)], fill=scol, width=2 if su < 0.4 else 1)
             if su < 0.45:
                 draw.ellipse([px - 4, py - 4, px + 4, py + 4], fill=WHITE_HOT, outline=GOLD_BRIGHT)
-
-
 
 
 def main():
@@ -528,7 +687,20 @@ def main():
             dbg.paste(sp, (ox, 122 - sp.height), sp)
             ox += sp.width + 10
         dbg.save("debug_goblin_v3_poses.png")
-        print("Saved debug_goblin_v3_poses.png (local 9-pose verify — do not commit).")
+        print("Saved debug_goblin_v3_poses.png (local 9-pose skin-tone check — do not commit).")
+
+    # Ambient drifting embers matching header_unified.gif & trigun_contrib.gif (weighted toward right half)
+    rng = np.random.default_rng(2027)
+    embers = []
+    for i in range(40):
+        x0 = float(rng.uniform(360, W - 36) if i < 24 else rng.uniform(34, 380))
+        y0 = float(rng.uniform(118, FLOOR_Y - 6))
+        v_up = float(rng.uniform(9.0, 22.0))
+        v_dx = float(rng.uniform(-4.0, 8.0))
+        ph = float(rng.uniform(0.0, 6.28))
+        sz = int(rng.integers(2, 4))
+        kind = i % 3
+        embers.append((x0, y0, v_up, v_dx, ph, sz, kind))
 
     raw_frames = []
     durations = []
@@ -547,21 +719,43 @@ def main():
         angle=0.0,
         clip_floor=False,
         flame_pos=None,
+        flame_trail=(),
         coin_pos=None,
         oof_pos=None,
+        speech_pos=None,
+        slash_stage=-1,
+        slash_pos=(0, 0),
         entry_pulse=-1.0,
         scope_prog=-1.0,
         scope_center=(SCOPE_GAP_X, 165),
         dust_list=(),
         sparks=(),
+        shake=(0, 0),
         ms=80,
     ):
         frame = base_term.copy()
         draw = ImageDraw.Draw(frame)
 
+        # Ambient background embers inside main terminal stage (adds warmth & fills bare right half)
+        for ex0, ey0, v_up, v_dx, ph, sz, kind in embers:
+            span_y = FLOOR_Y - 122
+            ey = 118 + ((ey0 - 118 - t_global * v_up) % span_y)
+            ex = 32 + ((ex0 - 32 + t_global * v_dx + math.sin(t_global * 1.6 + ph) * 5.0) % (W - 64))
+            flick = 0.45 + 0.55 * math.sin(t_global * 3.8 + ph)
+            target_c = (182, 54, 42) if kind == 0 else ((218, 98, 46) if kind == 1 else (126, 76, 72))
+            col = lerp_color(PANEL_BG, target_c, flick * 0.68)
+            draw.rectangle([int(ex), int(ey), int(ex) + sz - 1, int(ey) + sz - 1], fill=col)
+
+        # Top command line + blinking gold block cursor + right-side 6-bar micro-equalizer
         draw_pixel_text(draw, 40, 62, "$ CAT ~/STATS --LIVE", SOLAR_ORANGE, scale=2)
-        if int(t_global * 3.0) % 2 == 0:
-            draw.rectangle([288, 62, 297, 75], fill=GOLD_BRIGHT)
+        if int(t_global * 2.6) % 2 == 0:
+            draw.rectangle([286, 62, 295, 75], fill=GOLD_BRIGHT)
+
+        for bi in range(6):
+            lvl_b = int(3 + 10 * (0.5 + 0.5 * math.sin(t_global * (4.4 + bi * 1.1) + bi * 1.3)))
+            bx_bar = W - 74 + bi * 6
+            cb = WHITE_HOT if (bi == 5 and lvl_b >= 11) else (GOLD_BRIGHT if bi >= 4 else (SOLAR_ORANGE if bi >= 2 else MAGMA_CRIMSON))
+            draw.rectangle([bx_bar, 75 - lvl_b, bx_bar + 3, 75], fill=cb)
 
         y_stat = 90
         draw_pixel_text(draw, 40, y_stat, "COMMITS:", TEXT_MUTED, scale=2)
@@ -572,14 +766,14 @@ def main():
 
         sx_val = 504
         if streak_state == "ok":
-            draw_pixel_flame(draw, sx_val + 8, y_stat + 6, t_global)
+            draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global)
             draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", GOLD_BRIGHT, scale=2)
         elif streak_state == "restored":
-            draw_pixel_flame(draw, sx_val + 8, y_stat + 6, t_global, scale=1.15)
+            draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global, scale=1.22)
             col = WHITE_HOT if int(t_global * 16) % 2 == 0 else GOLD_BRIGHT
             draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", col, scale=2)
         elif streak_state in ("snatched", "stolen"):
-            col = MAGMA_CRIMSON if int(t_global * 8) % 2 == 0 else SOLAR_ORANGE
+            col = TEXT_ALERT if int(t_global * 8) % 2 == 0 else SOLAR_ORANGE
             draw_pixel_text(draw, sx_val, y_stat, "[!] STOLEN!", col, scale=2)
 
         draw.line([(36, 114), (W - 36, 114)], fill=BORDER_DIM, width=1)
@@ -599,7 +793,7 @@ def main():
             if (not clip_floor) and -40 < px < W - 30:
                 sw_half = max(16, int(poses[pose_name].width * sx * 0.34))
                 scx = int(round(gob_cx))
-                draw.ellipse([scx - sw_half, FLOOR_Y - 4, scx + sw_half, FLOOR_Y + 2], fill=(9, 5, 6))
+                draw.ellipse([scx - sw_half, FLOOR_Y - 4, scx + sw_half, FLOOR_Y + 2], fill=(8, 4, 5))
 
             stage = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             stage.paste(spr, (px, py), spr)
@@ -614,17 +808,29 @@ def main():
         if clip_floor:
             draw.line([(36, FLOOR_Y), (W - 36, FLOOR_Y)], fill=BORDER_EMBER, width=1)
 
+        # Crisp flame trail behind returning bounce arc
+        for tx, ty, tsz, tcol in flame_trail:
+            if 26 < tx < W - 26 and 52 < ty < FLOOR_Y:
+                draw.rectangle([int(tx) - tsz // 2, int(ty) - tsz // 2, int(tx) + tsz // 2, int(ty) + tsz // 2], fill=tcol)
+
         if flame_pos is not None:
             fx, fy, fsc, show_tag = flame_pos
             draw_pixel_flame(draw, int(fx), int(fy), t_global, scale=fsc)
             if show_tag:
                 draw_pixel_text(draw, int(fx) + 12, int(fy) - 4, f"{streak_days}D", GOLD_BRIGHT, scale=1, shadow=(10, 5, 6))
 
+        if slash_stage >= 0:
+            draw_impact_slash(draw, int(slash_pos[0]), int(slash_pos[1]), slash_stage)
+
         if oof_pos is not None:
             ox, oy, oa = oof_pos
             if oa > 0.05:
                 ocol = lerp_color(PANEL_BG, GOLD_BRIGHT, oa)
                 draw_pixel_text(draw, int(ox), int(oy), "OOF!", ocol, scale=2, shadow=(12, 6, 8))
+
+        if speech_pos is not None:
+            spx_b, spy_b, stxt, sfade = speech_pos
+            draw_speech_tag(draw, spx_b, spy_b, stxt, fade=sfade)
 
         for spx, spy, scol in sparks:
             if 26 < spx < W - 26 and 52 < spy < FLOOR_Y:
@@ -640,14 +846,16 @@ def main():
             draw_pixel_text(draw, 40, 243, footer_log, footer_col, scale=1)
         draw_pixel_text(draw, W - 40, 243, "PID:1337 // ARCH LINUX", BORDER_EMBER, scale=1, align="right")
 
-        raw_frames.append(np.array(frame, dtype=np.uint8))
+        arr = np.array(frame, dtype=np.uint8)
+        if shake[0] != 0 or shake[1] != 0:
+            arr = apply_shake(arr, shake[0], shake[1])
+        raw_frames.append(arr)
         durations.append(ms)
 
     t = 0.0
 
     # =========================================================================
-    # TOTAL = 15,380 ms (exact 10ms multiples matching trigun_contrib.gif!)
-    # Trigun fires at 7,800 ms -> Straight scope locks at 8,800 ms (+1.00s!)
+    # EXACT 15,380 ms TIMELINE (Synced 1:1 with header_unified & trigun_contrib)
     # =========================================================================
 
     # STEP 0 [0.00-1.40s] (14 x 100ms = 1400ms): Clean readable live stats hold
@@ -698,18 +906,19 @@ def main():
         )
         t += 0.080
 
-    # STEP 2 [3.64-4.20s] (8 x 70ms = 560ms): Hop stretch onto stage + landing squash & dust
-    for k in range(8):
-        if k < 5:
-            hu = k / 4.0
-            y_off = int(round(-22 * math.sin(hu * math.pi)))
-            sx, sy, dust = 0.92, 1.09, ()
-        else:
-            su = (k - 5) / 2.0
-            y_off = 0
-            squash = math.sin(su * math.pi)
-            sx, sy = 1.0 + 0.10 * squash, 1.0 - 0.11 * squash
-            dust = [(258 - k * 3, FLOOR_Y - 3, 0.28 + su * 0.45), (316 + k * 3, FLOOR_Y - 3, 0.28 + su * 0.45)]
+    # STEP 2 [3.64-4.20s] (8 x 70ms = 560ms): Smooth spring-hop out of peek ledge -> airborne -> landing squash
+    hop_plan = [
+        # (y_off, sx, sy, clip_floor, dust)
+        (26,  0.88, 1.12, True,  ()),
+        (5,   0.90, 1.10, True,  ()),
+        (-22, 0.93, 1.08, False, ()),
+        (-27, 0.96, 1.05, False, ()),
+        (-12, 0.97, 1.04, False, ()),
+        (0,   1.10, 0.89, False, [(252, FLOOR_Y - 3, 0.25), (320, FLOOR_Y - 3, 0.25)]),
+        (0,   1.05, 0.95, False, [(244, FLOOR_Y - 3, 0.56), (328, FLOOR_Y - 3, 0.56)]),
+        (0,   1.00, 1.00, False, [(238, FLOOR_Y - 3, 0.84), (334, FLOOR_Y - 3, 0.84)]),
+    ]
+    for y_off, sx, sy, cf, dust in hop_plan:
         render_frame(
             t,
             streak_state="ok",
@@ -720,20 +929,22 @@ def main():
             gob_y_off=y_off,
             sx=sx,
             sy=sy,
+            clip_floor=cf,
             dust_list=dust,
             ms=70,
         )
         t += 0.070
 
-    # STEP 3 [4.20-5.00s] (10 x 80ms = 800ms): The Yoink into the open sack
+    # STEP 3 [4.20-5.00s] (10 x 80ms = 800ms): Smooth yoink straight from STREAK slot (512,96) into hands/sack!
     for k in range(10):
         u = k / 9.0
         if k == 4:
             key_indices.append(len(raw_frames))
-        fx = 512 + (322 - 512) * (u ** 0.85)
-        fy = 108 + (136 - 108) * (u ** 1.10) + 12 * math.sin(u * math.pi)
+        fx = STREAK_FLAME_XY[0] + (328 - STREAK_FLAME_XY[0]) * (u ** 0.85)
+        fy = STREAK_FLAME_XY[1] + (166 - STREAK_FLAME_XY[1]) * (u ** 1.08) + 14 * math.sin(u * math.pi)
+        fsc = 1.02 - 0.20 * u
         spks = [
-            (fx + math.cos(a + k) * (8 + u * 12), fy + math.sin(a + k) * (8 + u * 10), GOLD_BRIGHT if i % 2 == 0 else SOLAR_ORANGE)
+            (fx + math.cos(a + k) * (8 + u * 10), fy + math.sin(a + k) * (8 + u * 9), GOLD_BRIGHT if i % 2 == 0 else SOLAR_ORANGE)
             for i, a in enumerate([0.4, 2.0, 3.6, 5.1])
         ]
         hop = -4 if 2 <= k <= 5 else 0
@@ -742,19 +953,19 @@ def main():
             t,
             streak_state="snatched",
             footer_log="[!] KERNEL HOOK: GOBLIN_DAEMON HIJACKING STREAK.DAT",
-            footer_col=MAGMA_CRIMSON,
+            footer_col=TEXT_ALERT,
             pose_name="snatch",
             gob_cx=286 + int(u * 10),
             gob_y_off=hop,
             sx=1.0 + recoil,
             sy=1.0 - recoil,
-            flame_pos=(fx, fy, 1.0, True),
+            flame_pos=(fx, fy, fsc, True),
             sparks=spks,
             ms=80,
         )
         t += 0.080
 
-    # STEP 4 [5.00-6.20s] (15 x 80ms = 1200ms): Proud cheer with flame hovering cleanly above hood -> stash
+    # STEP 4 [5.00-6.20s] (15 x 80ms = 1200ms): Proud bounce holding flame beside hands/sack (NOT over head) -> stash
     for k in range(15):
         if k == 6:
             key_indices.append(len(raw_frames))
@@ -764,9 +975,9 @@ def main():
             hop = int(round(-4 * bounce))
             sx = 1.0 - 0.04 * bounce if bounce > 0.35 else 1.04
             sy = 1.0 + 0.05 * bounce if bounce > 0.35 else 0.96
-            fx, fy = 290, 128 + hop
+            fx, fy = 330, 174 + hop
             spks = [
-                (fx + math.cos(a + pu * 5.0) * 18, fy + math.sin(a + pu * 5.0) * 8, WHITE_HOT if i == 0 else GOLD_BRIGHT)
+                (fx + math.cos(a + pu * 5.0) * 14, fy + math.sin(a + pu * 5.0) * 7, WHITE_HOT if i == 0 else GOLD_BRIGHT)
                 for i, a in enumerate([0.2, 1.8, 3.4, 4.9])
             ]
             render_frame(
@@ -779,14 +990,14 @@ def main():
                 gob_y_off=hop,
                 sx=sx,
                 sy=sy,
-                flame_pos=(fx, fy, 0.92, True),
+                flame_pos=(fx, fy, 0.80, True),
                 sparks=spks,
                 ms=80,
             )
         else:
             su = (k - 11) / 3.0
-            fx = 290 + (322 - 290) * su
-            fy = 128 + (176 - 128) * su
+            fx = 330 + (322 - 330) * su
+            fy = 174 + (186 - 174) * su
             render_frame(
                 t,
                 streak_state="stolen",
@@ -796,12 +1007,12 @@ def main():
                 gob_cx=296 + int(su * 10),
                 sx=1.05 - 0.05 * su,
                 sy=0.95 + 0.05 * su,
-                flame_pos=(fx, fy, max(0.45, 0.92 - su * 0.48), False) if su < 0.85 else None,
+                flame_pos=(fx, fy, max(0.40, 0.80 - su * 0.42), False) if su < 0.82 else None,
                 ms=80,
             )
         t += 0.080
 
-    # STEP 5 [6.20-6.76s] (8 x 70ms = 560ms): Sneaky tiptoe start
+    # STEP 5 [6.20-6.76s] (8 x 70ms = 560ms): Sneaky tiptoe start (slightly wider stride)
     for k in range(8):
         u = k / 7.0
         step_bob = -4 if k in (1, 2, 5, 6) else 0
@@ -812,22 +1023,23 @@ def main():
             footer_log="[!] GOBLIN_DAEMON TIPTOEING AWAY...",
             footer_col=SOLAR_ORANGE,
             pose_name="sneak",
-            gob_cx=306 + int(smoothstep(u) * 14),
+            gob_cx=306 + int(smoothstep(u) * 20),
             gob_y_off=step_bob,
             angle=tilt,
             ms=70,
         )
         t += 0.070
 
-    # STEP 6 [6.76-7.80s] (13 x 80ms = 1040ms): Skid, forward tilt & coin double-bounce (OOF!)
+    # STEP 6 [6.76-7.80s] (13 x 80ms = 1040ms): Crisp 3-frame amber/crimson slash + micro shake + OOF!
+    shakes = [(-3, 1), (2, -1), (-1, 0)] + [(0, 0)] * 10
     for k in range(13):
         u = k / 12.0
-        if k == 6:
+        if k in (0, 6):
             key_indices.append(len(raw_frames))
-        gcx = 320 + smoothstep(u) * 26
+        gcx = 326 + smoothstep(u) * 24
         stumble_y = int(round(-13 * math.sin(u * math.pi)))
         tilt = -12.0 * math.sin(u * math.pi) - 2.0
-        cx = 398 + u * 52
+        cx = 402 + u * 50
         if u < 0.56:
             bu = u / 0.56
             cy = (FLOOR_Y - 11) - 38 * math.sin(bu * math.pi)
@@ -835,19 +1047,22 @@ def main():
             bu = (u - 0.56) / 0.44
             cy = (FLOOR_Y - 10) - 14 * math.sin(bu * math.pi)
         dust = [(gcx - 38 - i * 16, FLOOR_Y - 3, min(0.95, u * 0.9 + i * 0.16)) for i in range(3)]
-        oof_a = math.sin(u * math.pi) if u > 0.08 else 0.0
+        oof_a = math.sin(u * math.pi) if u > 0.06 else 0.0
         render_frame(
             t,
             streak_state="stolen",
             footer_log="[!] WARNING: 1 STAT STOLEN BY GOBLIN_DAEMON (PID 1337)",
-            footer_col=MAGMA_CRIMSON,
+            footer_col=TEXT_ALERT,
             pose_name="trip",
             gob_cx=gcx,
             gob_y_off=stumble_y,
             angle=tilt,
             coin_pos=(cx, cy, u * 11.0),
             oof_pos=(gcx + 56, 128, oof_a),
+            slash_stage=k if k < 3 else -1,
+            slash_pos=(gcx - 8, FLOOR_Y - 46),
             dust_list=dust,
+            shake=shakes[k],
             ms=80,
         )
         t += 0.080
@@ -863,17 +1078,17 @@ def main():
             footer_log="[!] GOBLIN_DAEMON FROZEN // INCOMING SIGNAL FROM TOP HUD...",
             footer_col=SOLAR_ORANGE,
             pose_name="glance",
-            gob_cx=346,
+            gob_cx=350,
             gob_y_off=0,
             sx=1.0 + 0.08 * settle,
             sy=1.0 - 0.09 * settle,
-            coin_pos=(450, FLOOR_Y - 9, 0.25 + math.sin(u * 4.0) * 0.25),
+            coin_pos=(452, FLOOR_Y - 9, 0.25 + math.sin(u * 4.0) * 0.25),
             entry_pulse=ep,
             ms=100,
         )
         t += 0.100
 
-    # STEP 8 [8.80-10.60s] (20 x 90ms = 1800ms): Straight-on scope lock (+1.00s after Trigun shot)
+    # STEP 8 [8.80-10.60s] (20 x 90ms = 1800ms): Straight-on horizontal scope lock
     for k in range(20):
         u = k / 19.0
         if k == 11:
@@ -885,26 +1100,27 @@ def main():
             footer_log="[!!] TRIGUN OVERRIDE: HORIZONTAL LOCK ON GOBLIN_DAEMON",
             footer_col=WHITE_HOT if 0.16 < u < 0.88 else SOLAR_ORANGE,
             pose_name="glance",
-            gob_cx=346 + shiver_x,
-            coin_pos=(450, FLOOR_Y - 9, 0.25),
+            gob_cx=350 + shiver_x,
+            coin_pos=(452, FLOOR_Y - 9, 0.25),
             scope_prog=u,
             scope_center=(SCOPE_GAP_X, 165),
             ms=90,
         )
         t += 0.090
 
-    # STEP 9 [10.60-11.40s] (10 x 80ms = 800ms): Determined smirk & sprinter coil wind-up
+    # STEP 9 [10.60-11.40s] (10 x 80ms = 800ms): Smirk, sprinter coil + promoted "STILL TAKING IT." callout
     for k in range(10):
         if k == 5:
             key_indices.append(len(raw_frames))
         if k < 6:
             cu = smoothstep(k / 5.0)
-            gcx = 346 - int(cu * 10)
+            gcx = 350 - int(cu * 10)
             sx, sy, tilt = 1.0 + 0.09 * cu, 1.0 - 0.10 * cu, 4.0 * cu
         else:
             lu = (k - 6) / 3.0
-            gcx = 336 + int(lu * 28)
+            gcx = 340 + int(lu * 28)
             sx, sy, tilt = 1.09 - 0.14 * lu, 0.90 + 0.14 * lu, 4.0 - 11.0 * lu
+        fade_sp = smoothstep(min(1.0, (k + 1) / 2.0))
         render_frame(
             t,
             streak_state="stolen",
@@ -915,17 +1131,18 @@ def main():
             sx=sx,
             sy=sy,
             angle=tilt,
-            coin_pos=(450, FLOOR_Y - 9, 0.25) if k < 2 else None,
+            speech_pos=(min(W - 248, int(gcx) + 46), 122, "STILL TAKING IT.", fade_sp),
+            coin_pos=(452, FLOOR_Y - 9, 0.25) if k < 2 else None,
             ms=80,
         )
         t += 0.080
 
-    # STEP 10 [11.40-13.08s] (24 x 70ms = 1680ms): Panicked wide-eyed 2-frame leg-cycle dash
-    for k in range(24):
-        u = k / 23.0
+    # STEP 10 [11.40-12.94s] (22 x 70ms = 1540ms): Panicked 2-frame leg-cycle dash off-screen right
+    for k in range(22):
+        u = k / 21.0
         if k == 8:
             key_indices.append(len(raw_frames))
-        gcx = 368 + (u ** 1.24) * 505
+        gcx = 368 + (u ** 1.18) * 510
         phase = (k // 2) % 2
         if phase == 0:
             run_pose, bob, sx, sy, tilt = "bolt_a", -2, 1.03, 0.97, -5.0
@@ -939,6 +1156,9 @@ def main():
             (gcx - 24 - i * 14, 152 + ((k * 7 + i * 13) % 24), GOLD_BRIGHT if i % 2 == 0 else SOLAR_ORANGE)
             for i in range(5)
         ]
+        sp_tag = None
+        if k < 4:
+            sp_tag = (min(W - 248, int(gcx) + 46), 122, "STILL TAKING IT.", max(0.0, 1.0 - k / 3.5))
         render_frame(
             t,
             streak_state="stolen",
@@ -950,45 +1170,105 @@ def main():
             sx=sx,
             sy=sy,
             angle=tilt,
+            speech_pos=sp_tag,
             dust_list=dust,
             sparks=spks,
             ms=70,
         )
         t += 0.070
 
-    # STEP 11 [13.08-13.88s] (8 x 100ms = 800ms): Daemon restart countdown
-    for k in range(8):
-        dots = "." * ((k % 3) + 1)
+    # STEP 11 [12.94-14.14s] (20 x 60ms = 1200ms): Returning stolen flame bounces back into STREAK slot!
+    def flame_arc_xy(idx):
+        if idx <= 6:
+            hu = idx / 6.0
+            x = 774 + (650 - 774) * hu
+            y = 148 + (FLOOR_Y - 9 - 148) * (hu ** 1.75)
+        elif idx <= 12:
+            hu = (idx - 6) / 6.0
+            x = 650 + (568 - 650) * hu
+            y = (FLOOR_Y - 9) - 52 * math.sin(hu * math.pi)
+        else:
+            hu = (idx - 12) / 7.0
+            x = 568 + (STREAK_FLAME_XY[0] - 568) * smoothstep(hu)
+            y = (FLOOR_Y - 9) + (STREAK_FLAME_XY[1] - (FLOOR_Y - 9)) * smoothstep(hu) - 12 * math.sin(hu * math.pi)
+        return x, y
+
+    for k in range(20):
+        if k in (6, 15):
+            key_indices.append(len(raw_frames))
+        fx, fy = flame_arc_xy(k)
+        trail = []
+        for back, sz, col in ((1, 4, GOLD_BRIGHT), (2, 3, SOLAR_ORANGE), (3, 2, MAGMA_CRIMSON)):
+            if k - back >= 0:
+                tx, ty = flame_arc_xy(k - back)
+                trail.append((tx, ty, sz, col))
+
+        dust = []
+        if 6 <= k <= 11:
+            dust.append((650, FLOOR_Y - 3, min(0.95, 0.16 + (k - 6) * 0.15)))
+        if 12 <= k <= 17:
+            dust.append((568, FLOOR_Y - 3, min(0.95, 0.16 + (k - 12) * 0.15)))
+
+        spks = []
+        if k in (6, 7):
+            for ang in (2.2, 2.7, 3.6, 4.1):
+                r_s = 10 + (k - 6) * 10
+                spks.append((650 + math.cos(ang) * r_s, FLOOR_Y - 8 - abs(math.sin(ang) * r_s), GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE))
+        if k in (12, 13):
+            for ang in (2.2, 2.7, 3.6, 4.1):
+                r_s = 10 + (k - 12) * 9
+                spks.append((568 + math.cos(ang) * r_s, FLOOR_Y - 8 - abs(math.sin(ang) * r_s), GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE))
+
+        dots = "." * ((k // 3) % 3 + 1)
         render_frame(
             t,
             streak_state="stolen",
-            footer_log=f"$ CROND: RESTARTING STREAK_DAEMON{dots}",
+            footer_log=f"$ CROND: RECOVERING STREAK.DAT{dots}",
             footer_col=GOLD_BRIGHT,
-            ms=100,
+            flame_pos=(fx, fy, 1.0 if k < 13 else (1.0 + 0.18 * math.sin(((k - 13) / 6.0) * math.pi)), False),
+            flame_trail=trail,
+            dust_list=dust,
+            sparks=spks,
+            ms=60,
         )
-        t += 0.100
+        t += 0.060
 
-    # STEP 12 [13.88-14.96s] (12 x 90ms = 1080ms): Streak restored flash + hold
-    for k in range(12):
+    # STEP 12 [14.14-14.94s] (10 x 80ms = 800ms): Streak restored flash + expanding spark ring around slot
+    for k in range(10):
+        spks = []
+        if k < 5:
+            rad = 12 + k * 7
+            for i in range(8):
+                ang = i * (math.pi / 4.0) + k * 0.15
+                spks.append((
+                    STREAK_FLAME_XY[0] + math.cos(ang) * rad,
+                    STREAK_FLAME_XY[1] + math.sin(ang) * rad,
+                    WHITE_HOT if i % 2 == 0 else GOLD_BRIGHT,
+                ))
         render_frame(
             t,
             streak_state="restored" if k < 5 else "ok",
             footer_log="[+] STREAK_DAEMON RESTORED // ALL TELEMETRY VERIFIED",
             footer_col=GREEN_OK,
-            ms=90,
+            sparks=spks,
+            ms=80,
         )
-        t += 0.090
+        t += 0.080
 
-    # STEP 13 [14.96-15.38s] (1 x 420ms = 420ms): Crisp loop seam matching Trigun
-    render_frame(
-        t,
-        streak_state="ok",
-        footer_log="[+] SYSTEM NOMINAL // STREAK_DAEMON ACTIVE",
-        footer_col=GREEN_OK,
-        ms=420,
-    )
+    # STEP 13 [14.94-15.38s] (4 x 110ms = 440ms): Smooth animated loop seam matching header & Trigun
+    for _ in range(4):
+        render_frame(
+            t,
+            streak_state="ok",
+            footer_log="[+] SYSTEM NOMINAL // STREAK_DAEMON ACTIVE",
+            footer_col=GREEN_OK,
+            ms=110,
+        )
+        t += 0.110
 
-    sample_idxs = sorted(set(list(np.linspace(0, len(raw_frames) - 1, 14, dtype=int)) + key_indices))
+    assert sum(durations) == 15380, f"Timeline mismatch: {sum(durations)} ms != 15380 ms"
+
+    sample_idxs = sorted(set(list(np.linspace(0, len(raw_frames) - 1, 16, dtype=int)) + key_indices))
     strip = np.vstack([raw_frames[idx] for idx in sample_idxs])
     master_palette = Image.fromarray(strip, mode="RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE)
 

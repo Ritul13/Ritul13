@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="./goblin_heist.gif?v=1798783320" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
+  <img src="./goblin_heist.gif?v=1798814097" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
 </p>
 
 <p align="center">
