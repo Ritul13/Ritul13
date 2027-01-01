@@ -509,53 +509,100 @@ def draw_pixel_coin(draw, cx, cy, spin_phase):
     draw.rectangle([cx - max(1, w // 3), cy - 3, cx + max(1, w // 3), cy + 2], fill=WHITE_HOT)
 
 
-def draw_dust_cloud(draw, x, y, prog):
+def draw_dust_cloud(draw, x, y, prog, scale=1.0):
     if not (0.0 < prog < 1.0):
         return
     fade = 1.0 - prog
     col = lerp_color(PANEL_BG, DUST_LIGHT if prog < 0.35 else (DUST_MID if prog < 0.7 else DUST_DARK), fade)
-    r = 3 + int(prog * 6)
+    r = max(2, int(round((3 + prog * 6) * scale)))
     draw.rectangle([x - r, y - r + 2, x + r, y + 3], fill=col)
     draw.rectangle([x - r + 3, y - r - 1, x + r - 2, y + 1], fill=col)
 
 
-def draw_impact_slash(draw, cx, cy, stage):
-    """Crisp 3-frame bright amber/crimson kinetic slash & starburst on the OOF! trip."""
+def draw_flame_glow(frame, cx, cy, scale=1.0, strength=1.0, t_global=0.0):
+    """Warm blurred radial halo behind the returning bounce flame & restored STREAK slot."""
+    if strength <= 0.04:
+        return
+    pulse = 0.88 + 0.12 * math.sin(t_global * 14.0)
+    st = strength * pulse
+    r_out = max(14, int(round(26 * scale)))
+    r_mid = max(9, int(round(16 * scale)))
+    r_in = max(5, int(round(9 * scale)))
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.ellipse([cx - r_out, cy - r_out, cx + r_out, cy + r_out], fill=(212, 42, 34, int(min(255, 92 * st))))
+    ld.ellipse([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], fill=(255, 118, 30, int(min(255, 128 * st))))
+    ld.ellipse([cx - r_in, cy - r_in, cx + r_in, cy + r_in], fill=(255, 224, 122, int(min(255, 152 * st))))
+    layer = layer.filter(ImageFilter.GaussianBlur(radius=4.5))
+    frame.paste(layer, (0, 0), layer)
+
+
+def draw_impact_slash(frame, draw, cx, cy, stage):
+    """Crisp 5-frame (400ms) amber/crimson kinetic slash, cross-glint & radial hit flash."""
+    if stage in (0, 1):
+        fl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(fl)
+        fr = 34 if stage == 0 else 28
+        fd.ellipse([cx - fr, cy - fr, cx + fr, cy + fr], fill=(212, 42, 34, 96 if stage == 0 else 64))
+        fd.ellipse([cx - fr // 2, cy - fr // 2, cx + fr // 2, cy + fr // 2], fill=(255, 174, 58, 132 if stage == 0 else 88))
+        fl = fl.filter(ImageFilter.GaussianBlur(radius=3.5))
+        frame.paste(fl, (0, 0), fl)
+
     if stage == 0:
-        draw.line([(cx - 32, cy - 28), (cx + 30, cy + 22)], fill=MAGMA_CRIMSON, width=7)
-        draw.line([(cx - 30, cy - 26), (cx + 28, cy + 20)], fill=SOLAR_ORANGE, width=4)
-        draw.line([(cx - 26, cy - 22), (cx + 24, cy + 16)], fill=WHITE_HOT, width=2)
-        for ang, ln in ((0.2, 22), (1.1, 18), (2.2, 20), (3.4, 24), (4.5, 17), (5.5, 21)):
+        draw.line([(cx - 38, cy - 32), (cx + 36, cy + 28)], fill=MAGMA_CRIMSON, width=9)
+        draw.line([(cx - 36, cy - 30), (cx + 34, cy + 26)], fill=SOLAR_ORANGE, width=5)
+        draw.line([(cx - 32, cy - 26), (cx + 30, cy + 22)], fill=WHITE_HOT, width=3)
+        for ang, ln in ((0.2, 26), (1.1, 22), (2.2, 24), (3.4, 28), (4.5, 21), (5.5, 25)):
             draw.line([
-                (cx + math.cos(ang) * 5, cy + math.sin(ang) * 5),
+                (cx + math.cos(ang) * 6, cy + math.sin(ang) * 6),
                 (cx + math.cos(ang) * ln, cy + math.sin(ang) * ln),
-            ], fill=GOLD_BRIGHT if ln > 20 else SOLAR_ORANGE, width=2)
-        draw.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=WHITE_HOT, outline=GOLD_BRIGHT)
+            ], fill=GOLD_BRIGHT if ln > 24 else SOLAR_ORANGE, width=2)
+        draw.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=WHITE_HOT, outline=GOLD_BRIGHT)
     elif stage == 1:
-        draw.line([(cx - 26, cy - 22), (cx + 32, cy + 24)], fill=MAGMA_CRIMSON, width=4)
-        draw.line([(cx - 22, cy - 18), (cx + 28, cy + 20)], fill=GOLD_BRIGHT, width=2)
-        for ang, ln in ((0.4, 28), (1.5, 22), (2.7, 25), (3.9, 27), (5.0, 23)):
-            x0 = cx + math.cos(ang) * 12
-            y0 = cy + math.sin(ang) * 12
+        draw.line([(cx - 42, cy - 35), (cx + 40, cy + 31)], fill=MAGMA_CRIMSON, width=8)
+        draw.line([(cx - 39, cy - 32), (cx + 37, cy + 28)], fill=SOLAR_ORANGE, width=5)
+        draw.line([(cx - 34, cy - 28), (cx + 32, cy + 24)], fill=WHITE_HOT, width=2)
+        # Secondary cross-slash glint for extra comic punch
+        draw.line([(cx - 22, cy + 16), (cx + 22, cy - 18)], fill=GOLD_BRIGHT, width=3)
+        draw.line([(cx - 18, cy + 13), (cx + 18, cy - 15)], fill=WHITE_HOT, width=1)
+        for ang, ln in ((0.35, 34), (1.35, 27), (2.45, 31), (3.65, 33), (4.85, 28), (5.75, 30)):
+            draw.line([
+                (cx + math.cos(ang) * 10, cy + math.sin(ang) * 10),
+                (cx + math.cos(ang) * ln, cy + math.sin(ang) * ln),
+            ], fill=WHITE_HOT if ln >= 32 else GOLD_BRIGHT, width=2)
+    elif stage == 2:
+        draw.line([(cx - 40, cy - 33), (cx + 42, cy + 32)], fill=MAGMA_CRIMSON, width=6)
+        draw.line([(cx - 35, cy - 29), (cx + 38, cy + 28)], fill=GOLD_BRIGHT, width=3)
+        draw.line([(cx - 28, cy - 23), (cx + 30, cy + 22)], fill=WHITE_HOT, width=1)
+        for ang, ln in ((0.4, 36), (1.5, 29), (2.7, 33), (3.9, 34), (5.0, 29)):
+            x0 = cx + math.cos(ang) * 16
+            y0 = cy + math.sin(ang) * 16
             x1 = cx + math.cos(ang) * ln
             y1 = cy + math.sin(ang) * ln
-            draw.line([(x0, y0), (x1, y1)], fill=SOLAR_ORANGE, width=1)
-    elif stage == 2:
-        for ang, rad in ((0.3, 30), (1.4, 26), (2.6, 32), (3.8, 28), (4.9, 30), (5.8, 25)):
+            draw.line([(x0, y0), (x1, y1)], fill=SOLAR_ORANGE, width=2)
+    elif stage == 3:
+        draw.line([(cx - 32, cy - 26), (cx + 38, cy + 30)], fill=MAGMA_CRIMSON, width=3)
+        draw.line([(cx - 24, cy - 20), (cx + 32, cy + 25)], fill=SOLAR_ORANGE, width=1)
+        for ang, rad in ((0.35, 36), (1.45, 30), (2.65, 38), (3.85, 34), (4.95, 35), (5.8, 30)):
             sx = int(cx + math.cos(ang) * rad)
             sy = int(cy + math.sin(ang) * rad)
-            draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=SOLAR_ORANGE if rad > 28 else MAGMA_CRIMSON)
+            draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=GOLD_BRIGHT if rad >= 35 else SOLAR_ORANGE)
+    elif stage == 4:
+        for ang, rad in ((0.3, 40), (1.5, 34), (2.6, 42), (3.9, 38), (5.1, 39), (5.8, 33)):
+            sx = int(cx + math.cos(ang) * rad)
+            sy = int(cy + math.sin(ang) * rad)
+            draw.rectangle([sx, sy, sx + 1, sy + 1], fill=SOLAR_ORANGE if rad >= 38 else MAGMA_CRIMSON)
 
 
 def draw_speech_tag(draw, x, y, text, fade=1.0):
-    """Crisp scale=2 comic speech callout matching OOF! readability."""
+    """Crisp scale=2 comic speech callout with seamless tail & breathing room."""
     if fade <= 0.08:
         return
-    pad_x, pad_y = 7, 5
+    pad_x, pad_y = 6, 4
     tw = len(text) * 12 - 2
     bw, bh = tw + pad_x * 2, 14 + pad_y * 2
     x = max(38, min(W - 38 - bw, int(x)))
-    y = max(120, min(FLOOR_Y - bh - 12, int(y)))
+    y = max(128, min(FLOOR_Y - bh - 12, int(y)))
 
     bg = lerp_color(PANEL_BG, (36, 13, 16), fade)
     bd = lerp_color(PANEL_BG, GOLD_BRIGHT, fade)
@@ -563,10 +610,11 @@ def draw_speech_tag(draw, x, y, text, fade=1.0):
     sh = lerp_color(PANEL_BG, (14, 6, 8), fade)
 
     draw.rectangle([x, y, x + bw, y + bh], fill=bg, outline=bd, width=1)
-    # Tiny speech tail pointing down-left toward the smirking goblin
-    draw.polygon([(x + 6, y + bh), (x + 16, y + bh), (x + 2, y + bh + 7)], fill=bg)
-    draw.line([(x + 6, y + bh), (x + 2, y + bh + 7)], fill=bd, width=1)
-    draw.line([(x + 16, y + bh), (x + 2, y + bh + 7)], fill=bd, width=1)
+    # Seamless angled speech tail pointing down-left toward goblin's hood
+    draw.polygon([(x + 4, y + bh), (x + 14, y + bh), (x - 8, y + bh + 8)], fill=bg)
+    draw.line([(x + 5, y + bh), (x + 13, y + bh)], fill=bg, width=1)
+    draw.line([(x + 4, y + bh), (x - 8, y + bh + 8)], fill=bd, width=1)
+    draw.line([(x + 14, y + bh), (x - 8, y + bh + 8)], fill=bd, width=1)
     draw_pixel_text(draw, x + pad_x, y + pad_y, text, fg, scale=2, shadow=sh)
 
 
@@ -705,6 +753,7 @@ def main():
     raw_frames = []
     durations = []
     key_indices = []
+    polish_idxs = {}
 
     def render_frame(
         t_global,
@@ -719,6 +768,7 @@ def main():
         angle=0.0,
         clip_floor=False,
         flame_pos=None,
+        flame_glow=0.0,
         flame_trail=(),
         coin_pos=None,
         oof_pos=None,
@@ -769,7 +819,9 @@ def main():
             draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global)
             draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", GOLD_BRIGHT, scale=2)
         elif streak_state == "restored":
-            draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global, scale=1.22)
+            if flame_glow > 0.04:
+                draw_flame_glow(frame, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], scale=1.35, strength=flame_glow, t_global=t_global)
+            draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global, scale=1.32)
             col = WHITE_HOT if int(t_global * 16) % 2 == 0 else GOLD_BRIGHT
             draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", col, scale=2)
         elif streak_state in ("snatched", "stolen"):
@@ -778,8 +830,13 @@ def main():
 
         draw.line([(36, 114), (W - 36, 114)], fill=BORDER_DIM, width=1)
 
-        for dx, dy, dp in dust_list:
-            draw_dust_cloud(draw, int(dx), int(dy), dp)
+        for d_item in dust_list:
+            if len(d_item) == 4:
+                dx, dy, dp, dsc = d_item
+            else:
+                dx, dy, dp = d_item
+                dsc = 1.0
+            draw_dust_cloud(draw, int(dx), int(dy), dp, scale=dsc)
 
         if coin_pos is not None:
             cx, cy, sp = coin_pos
@@ -815,12 +872,14 @@ def main():
 
         if flame_pos is not None:
             fx, fy, fsc, show_tag = flame_pos
+            if flame_glow > 0.04:
+                draw_flame_glow(frame, int(fx), int(fy), scale=fsc, strength=flame_glow, t_global=t_global)
             draw_pixel_flame(draw, int(fx), int(fy), t_global, scale=fsc)
             if show_tag:
                 draw_pixel_text(draw, int(fx) + 12, int(fy) - 4, f"{streak_days}D", GOLD_BRIGHT, scale=1, shadow=(10, 5, 6))
 
         if slash_stage >= 0:
-            draw_impact_slash(draw, int(slash_pos[0]), int(slash_pos[1]), slash_stage)
+            draw_impact_slash(frame, draw, int(slash_pos[0]), int(slash_pos[1]), slash_stage)
 
         if oof_pos is not None:
             ox, oy, oa = oof_pos
@@ -1030,12 +1089,14 @@ def main():
         )
         t += 0.070
 
-    # STEP 6 [6.76-7.80s] (13 x 80ms = 1040ms): Crisp 3-frame amber/crimson slash + micro shake + OOF!
-    shakes = [(-3, 1), (2, -1), (-1, 0)] + [(0, 0)] * 10
+    # STEP 6 [6.76-7.80s] (13 x 80ms = 1040ms): Bold 5-frame slash hold + hit flash + punchier OOF!
+    shakes = [(-4, 2), (3, -2), (-2, 1), (1, -1)] + [(0, 0)] * 9
     for k in range(13):
         u = k / 12.0
-        if k in (0, 6):
+        if k in (0, 1, 2, 6):
             key_indices.append(len(raw_frames))
+        if k == 1:
+            polish_idxs["slash"] = len(raw_frames)
         gcx = 326 + smoothstep(u) * 24
         stumble_y = int(round(-13 * math.sin(u * math.pi)))
         tilt = -12.0 * math.sin(u * math.pi) - 2.0
@@ -1047,7 +1108,7 @@ def main():
             bu = (u - 0.56) / 0.44
             cy = (FLOOR_Y - 10) - 14 * math.sin(bu * math.pi)
         dust = [(gcx - 38 - i * 16, FLOOR_Y - 3, min(0.95, u * 0.9 + i * 0.16)) for i in range(3)]
-        oof_a = math.sin(u * math.pi) if u > 0.06 else 0.0
+        oof_a = 1.0 if 0.08 <= u <= 0.64 else (min(1.0, u / 0.08) if u < 0.08 else max(0.0, (1.0 - u) / 0.36))
         render_frame(
             t,
             streak_state="stolen",
@@ -1059,7 +1120,7 @@ def main():
             angle=tilt,
             coin_pos=(cx, cy, u * 11.0),
             oof_pos=(gcx + 56, 128, oof_a),
-            slash_stage=k if k < 3 else -1,
+            slash_stage=k if k < 5 else -1,
             slash_pos=(gcx - 8, FLOOR_Y - 46),
             dust_list=dust,
             shake=shakes[k],
@@ -1112,6 +1173,7 @@ def main():
     for k in range(10):
         if k == 5:
             key_indices.append(len(raw_frames))
+            polish_idxs["speech"] = len(raw_frames)
         if k < 6:
             cu = smoothstep(k / 5.0)
             gcx = 350 - int(cu * 10)
@@ -1131,7 +1193,7 @@ def main():
             sx=sx,
             sy=sy,
             angle=tilt,
-            speech_pos=(min(W - 248, int(gcx) + 46), 122, "STILL TAKING IT.", fade_sp),
+            speech_pos=(min(560, max(424, int(gcx) + 66)), 134, "STILL TAKING IT.", fade_sp),
             coin_pos=(452, FLOOR_Y - 9, 0.25) if k < 2 else None,
             ms=80,
         )
@@ -1158,7 +1220,7 @@ def main():
         ]
         sp_tag = None
         if k < 4:
-            sp_tag = (min(W - 248, int(gcx) + 46), 122, "STILL TAKING IT.", max(0.0, 1.0 - k / 3.5))
+            sp_tag = (min(560, max(424, int(gcx) + 66)), 134, "STILL TAKING IT.", max(0.0, 1.0 - k / 3.5))
         render_frame(
             t,
             streak_state="stolen",
@@ -1177,55 +1239,93 @@ def main():
         )
         t += 0.070
 
-    # STEP 11 [12.94-14.14s] (20 x 60ms = 1200ms): Returning stolen flame bounces back into STREAK slot!
+    # STEP 11 [12.94-14.14s] (20 x 60ms = 1200ms): Bigger glowing flame bounces back into STREAK slot!
     def flame_arc_xy(idx):
         if idx <= 6:
             hu = idx / 6.0
             x = 774 + (650 - 774) * hu
-            y = 148 + (FLOOR_Y - 9 - 148) * (hu ** 1.75)
+            y = 142 + (FLOOR_Y - 13 - 142) * (hu ** 1.75)
         elif idx <= 12:
             hu = (idx - 6) / 6.0
             x = 650 + (568 - 650) * hu
-            y = (FLOOR_Y - 9) - 52 * math.sin(hu * math.pi)
+            y = (FLOOR_Y - 13) - 62 * math.sin(hu * math.pi)
         else:
             hu = (idx - 12) / 7.0
             x = 568 + (STREAK_FLAME_XY[0] - 568) * smoothstep(hu)
-            y = (FLOOR_Y - 9) + (STREAK_FLAME_XY[1] - (FLOOR_Y - 9)) * smoothstep(hu) - 12 * math.sin(hu * math.pi)
+            y = (FLOOR_Y - 13) + (STREAK_FLAME_XY[1] - (FLOOR_Y - 13)) * smoothstep(hu) - 14 * math.sin(hu * math.pi)
         return x, y
 
     for k in range(20):
-        if k in (6, 15):
+        if k in (2, 6, 9, 12, 16):
             key_indices.append(len(raw_frames))
+        if k == 6:
+            polish_idxs["bounce"] = len(raw_frames)
         fx, fy = flame_arc_xy(k)
         trail = []
-        for back, sz, col in ((1, 4, GOLD_BRIGHT), (2, 3, SOLAR_ORANGE), (3, 2, MAGMA_CRIMSON)):
+        for back, sz, col in (
+            (1, 7, WHITE_HOT),
+            (2, 6, GOLD_BRIGHT),
+            (3, 5, SOLAR_ORANGE),
+            (4, 4, MAGMA_CRIMSON),
+            (5, 3, (148, 36, 28)),
+        ):
             if k - back >= 0:
                 tx, ty = flame_arc_xy(k - back)
                 trail.append((tx, ty, sz, col))
 
         dust = []
         if 6 <= k <= 11:
-            dust.append((650, FLOOR_Y - 3, min(0.95, 0.16 + (k - 6) * 0.15)))
+            dp = min(0.95, 0.16 + (k - 6) * 0.15)
+            dust.extend([
+                (638, FLOOR_Y - 3, dp, 1.35),
+                (662, FLOOR_Y - 3, dp, 1.35),
+                (650, FLOOR_Y - 6, max(0.05, dp - 0.12), 1.45),
+            ])
         if 12 <= k <= 17:
-            dust.append((568, FLOOR_Y - 3, min(0.95, 0.16 + (k - 12) * 0.15)))
+            dp = min(0.95, 0.16 + (k - 12) * 0.15)
+            dust.extend([
+                (556, FLOOR_Y - 3, dp, 1.35),
+                (580, FLOOR_Y - 3, dp, 1.35),
+                (568, FLOOR_Y - 6, max(0.05, dp - 0.12), 1.45),
+            ])
 
         spks = []
-        if k in (6, 7):
-            for ang in (2.2, 2.7, 3.6, 4.1):
-                r_s = 10 + (k - 6) * 10
-                spks.append((650 + math.cos(ang) * r_s, FLOOR_Y - 8 - abs(math.sin(ang) * r_s), GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE))
-        if k in (12, 13):
-            for ang in (2.2, 2.7, 3.6, 4.1):
-                r_s = 10 + (k - 12) * 9
-                spks.append((568 + math.cos(ang) * r_s, FLOOR_Y - 8 - abs(math.sin(ang) * r_s), GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE))
+        if k in (6, 7, 8):
+            r_s = 12 + (k - 6) * 10
+            for ang in (2.05, 2.45, 2.85, 3.45, 3.85, 4.25):
+                spks.append((
+                    650 + math.cos(ang) * r_s,
+                    FLOOR_Y - 9 - abs(math.sin(ang) * r_s),
+                    WHITE_HOT if (k == 6 and ang in (2.45, 3.85)) else (GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE),
+                ))
+        if k in (12, 13, 14):
+            r_s = 12 + (k - 12) * 9
+            for ang in (2.05, 2.45, 2.85, 3.45, 3.85, 4.25):
+                spks.append((
+                    568 + math.cos(ang) * r_s,
+                    FLOOR_Y - 9 - abs(math.sin(ang) * r_s),
+                    WHITE_HOT if (k == 12 and ang in (2.45, 3.85)) else (GOLD_BRIGHT if ang < 3.2 else SOLAR_ORANGE),
+                ))
 
+        if k in (6, 12):
+            fsc = 1.70
+        elif k in (7, 13):
+            fsc = 1.58
+        elif k > 13:
+            lu = (k - 13) / 6.0
+            fsc = 1.52 + 0.14 * math.sin(lu * math.pi) - 0.20 * lu
+        else:
+            fsc = 1.52
+
+        fglow = 1.18 if k in (6, 7, 12, 13) else 0.88
         dots = "." * ((k // 3) % 3 + 1)
         render_frame(
             t,
             streak_state="stolen",
             footer_log=f"$ CROND: RECOVERING STREAK.DAT{dots}",
             footer_col=GOLD_BRIGHT,
-            flame_pos=(fx, fy, 1.0 if k < 13 else (1.0 + 0.18 * math.sin(((k - 13) / 6.0) * math.pi)), False),
+            flame_pos=(fx, fy, fsc, False),
+            flame_glow=fglow,
             flame_trail=trail,
             dust_list=dust,
             sparks=spks,
@@ -1233,13 +1333,16 @@ def main():
         )
         t += 0.060
 
-    # STEP 12 [14.14-14.94s] (10 x 80ms = 800ms): Streak restored flash + expanding spark ring around slot
+    # STEP 12 [14.14-14.94s] (10 x 80ms = 800ms): Streak restored flash + glowing spark ring
     for k in range(10):
+        if k == 1:
+            key_indices.append(len(raw_frames))
+            polish_idxs["restore"] = len(raw_frames)
         spks = []
         if k < 5:
-            rad = 12 + k * 7
-            for i in range(8):
-                ang = i * (math.pi / 4.0) + k * 0.15
+            rad = 14 + k * 8
+            for i in range(10):
+                ang = i * (2.0 * math.pi / 10.0) + k * 0.16
                 spks.append((
                     STREAK_FLAME_XY[0] + math.cos(ang) * rad,
                     STREAK_FLAME_XY[1] + math.sin(ang) * rad,
@@ -1250,6 +1353,7 @@ def main():
             streak_state="restored" if k < 5 else "ok",
             footer_log="[+] STREAK_DAEMON RESTORED // ALL TELEMETRY VERIFIED",
             footer_col=GREEN_OK,
+            flame_glow=(1.0 - k / 5.0) * 1.15 if k < 5 else 0.0,
             sparks=spks,
             ms=80,
         )
@@ -1276,6 +1380,16 @@ def main():
         Image.fromarray(arr, mode="RGB").quantize(palette=master_palette, dither=Image.Dither.NONE)
         for arr in raw_frames
     ]
+
+    if not TOKEN and all(k in polish_idxs for k in ("slash", "speech", "bounce", "restore")):
+        dbg_p = np.vstack([
+            np.array(frames[polish_idxs["slash"]].convert("RGB")),
+            np.array(frames[polish_idxs["speech"]].convert("RGB")),
+            np.array(frames[polish_idxs["bounce"]].convert("RGB")),
+            np.array(frames[polish_idxs["restore"]].convert("RGB")),
+        ])
+        Image.fromarray(dbg_p, mode="RGB").save("debug_goblin_polish.png")
+        print("Saved debug_goblin_polish.png (4-row check: slash / speech / bounce / restore — do not commit).")
 
     frames[0].save(
         OUTPUT_PATH,

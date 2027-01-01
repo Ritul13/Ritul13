@@ -2,14 +2,13 @@
   <img src="./header_unified.gif?v=1798803980" width="800" alt="6REBEL SINNER9 Cyber Deserter Header" />
 </p>
 
-### Contribution HUD
 
 <p align="center">
   <img src="./trigun_contrib.gif?v=1798810977" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
 </p>
 
 <p align="center">
-  <img src="./goblin_heist.gif?v=1798814097" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
+  <img src="./goblin_heist.gif?v=1798814585" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
 </p>
 
 <p align="center">
