@@ -11,17 +11,12 @@ from PIL import Image, ImageDraw, ImageFilter
 SHEET1_PATH = "goblin_v3_sheet1.png"
 SHEET2_PATH = "goblin_v3_sheet2.png"
 BOLT_B_PATH = "goblin_v3_bolt_b.png"
-BG_IMAGE_PATH = os.path.join("bg_slices", "03_goblin_heist.png")
 OUTPUT_PATH = "goblin_heist.gif"
 USERNAME = os.environ.get("GITHUB_USERNAME", "Ritul13")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 
 W, H = 800, 280
 FLOOR_Y = 234
-STAGE_X0, STAGE_Y0 = 24, 48
-STAGE_X1, STAGE_Y1 = W - 24, FLOOR_Y
-STAGE_W, STAGE_H = STAGE_X1 - STAGE_X0, STAGE_Y1 - STAGE_Y0  # 752 x 186
-
 SCOPE_GAP_X = 358  # Open gap between PEAK value and "| STREAK:"
 STREAK_FLAME_XY = (512, 96)
 
@@ -33,11 +28,11 @@ GRID_LINE = (24, 13, 15)
 BORDER_EMBER = (148, 48, 32)
 BORDER_DIM = (78, 26, 20)
 MAGMA_CRIMSON = (212, 42, 34)
-TEXT_ALERT = (252, 96, 76)
+TEXT_ALERT = (252, 96, 76)  # Higher contrast alert log for small README scale
 SOLAR_ORANGE = (255, 106, 26)
 GOLD_BRIGHT = (255, 213, 107)
 WHITE_HOT = (255, 248, 224)
-TEXT_MUTED = (196, 174, 164)
+TEXT_MUTED = (182, 158, 148)
 DUST_LIGHT = (192, 174, 156)
 DUST_MID = (126, 104, 92)
 DUST_DARK = (66, 48, 44)
@@ -61,7 +56,7 @@ FONT_5X7 = {
     "N": ["10001","11001","10101","10011","10001","10001","10001"],
     "O": ["01110","10001","10001","10001","10001","10001","01110"],
     "P": ["11110","10001","10001","11110","10000","10000","00000"],
-    "Q": ["01110","10001","10001","01111","00101","00010","00001"],
+    "Q": ["01110","10001","10001","10001","10101","10010","01101"],
     "R": ["11110","10001","10001","11110","10100","10010","10001"],
     "S": ["01111","10000","10000","01110","00001","00001","11110"],
     "T": ["11111","00100","00100","00100","00100","00100","00100"],
@@ -145,141 +140,10 @@ def apply_shake(arr, dx, dy):
     return out
 
 
-# =============================================================================
-# DYSTOPIAN BACKDROP LOADER + SEAMLESS FOG & LANDMARK MAPPING
-# =============================================================================
-
-def load_dystopian_backdrop(path):
-    if not os.path.exists(path):
-        sys.exit(f"Error: '{path}' not found. Run 'python3 slice_dystopian.py' first.")
-
-    raw = Image.open(path).convert("RGB").resize((W, H), Image.Resampling.LANCZOS)
-    full_arr = np.array(raw, dtype=np.float32)
-    full_arr = np.power(np.clip(full_arr / 255.0, 0.0, 1.0), 1.18) * 255.0
-    full_arr *= np.array([1.03, 0.87, 0.89], dtype=np.float32)[None, None, :]
-
-    # Exact matching viewport slice (24, 48 .. 776, 234) so outer bezel & glass align 1:1
-    arr = full_arr[STAGE_Y0:STAGE_Y1, STAGE_X0:STAGE_X1].copy()
-
-    ys = np.arange(STAGE_H, dtype=np.float32)
-    scrim_y = np.empty(STAGE_H, dtype=np.float32)
-    for i, yi in enumerate(ys):
-        if yi < 64:
-            scrim_y[i] = 0.34 + 0.12 * smoothstep(yi / 64.0)
-        elif yi < 82:
-            scrim_y[i] = 0.46 + 0.24 * smoothstep((yi - 64.0) / 18.0)
-        elif yi < 156:
-            scrim_y[i] = 0.68 - 0.04 * ((yi - 82.0) / 74.0)
-        else:
-            scrim_y[i] = 0.64 - 0.24 * smoothstep((yi - 156.0) / 30.0)
-
-    xs = np.linspace(-1.0, 1.0, STAGE_W, dtype=np.float32)
-    vig_x = 1.0 - 0.30 * (np.abs(xs) ** 3.2)
-    arr *= (scrim_y[:, None] * vig_x[None, :])[:, :, None]
-    arr[::3, :, :] *= 0.89
-
-    # Landmarks aligned to slice 03 (canyon refinery, satellite dish, twin stacks & cliff towers)
-    landmarks = {
-        "beam_left": (90, 96),
-        "beam_right": (668, 28),
-        "smokestack_1": (456, 36),
-        "smokestack_2": (494, 40),
-        "beacons": [
-            (90, 96),
-            (378, 86),
-            (456, 36),
-            (668, 28),
-        ],
-    }
-    print(f"Loaded exact slice '{path}' ({W}x{H}) -> stage ({STAGE_W}x{STAGE_H}).")
-    return np.clip(arr, 0, 255).astype(np.float32), landmarks
-
-
-def build_seamless_fog(h, w, seed=7):
-    """Horizontally seamless organic haze mask in [0, 1] using exact periodic harmonics."""
-    rng = np.random.default_rng(seed)
-    x = np.linspace(0.0, 2.0 * math.pi, w, endpoint=False, dtype=np.float32)
-    y = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
-    field = np.zeros((h, w), dtype=np.float32)
-
-    for k, amp in ((1, 0.35), (2, 0.28), (3, 0.20), (5, 0.12), (7, 0.08)):
-        ph = float(rng.uniform(0.0, 2.0 * math.pi))
-        yw = 1.0 + float(rng.uniform(0.6, 2.2))
-        yph = float(rng.uniform(0.0, 2.0 * math.pi))
-        wave = 0.5 + 0.5 * np.sin(k * x[None, :] + ph + np.sin(y * math.pi * yw + yph) * 0.9)
-        field += wave * amp
-
-    field /= field.max() + 1e-6
-    # Smooth top & bottom envelope so ribbons never show hard horizontal seams
-    env_y = np.maximum(0.0, np.sin(np.linspace(0.0, math.pi, h, dtype=np.float32))) ** 1.35
-    return (field ** 1.45) * env_y[:, None]
-
-
-def draw_dystopian_fx(stage_arr, landmarks, fog_mid, fog_low, t_global):
-    """Composite scrolling wasteland fog, pulsing smokestacks, sweeping searchlights & beacons."""
-    out = stage_arr.copy()
-
-    # 1. Slow seamless drifting haze ribbons (mid-sky smoke left, ground mist right)
-    shift_mid = int(-t_global * 11.0) % STAGE_W
-    fm = np.roll(fog_mid, shift_mid, axis=1)[:, :, None] * 0.19
-    col_mid = np.array([78.0, 28.0, 32.0], dtype=np.float32)[None, None, :]
-    out[68:130] = out[68:130] * (1.0 - fm) + col_mid * fm
-
-    shift_low = int(t_global * 17.0) % STAGE_W
-    fl = np.roll(fog_low, shift_low, axis=1)[:, :, None] * 0.28
-    col_low = np.array([128.0, 44.0, 34.0], dtype=np.float32)[None, None, :]
-    out[STAGE_H - 48 : STAGE_H] = out[STAGE_H - 48 : STAGE_H] * (1.0 - fl) + col_low * fl
-
-    # 2. Clipped RGBA overlay for volumetric searchlights, smokestack pulse & aviation beacons
-    ov = Image.new("RGBA", (STAGE_W, STAGE_H), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-
-    # Pulsing orange-crimson glow on the two burning cooling towers
-    for idx, key in enumerate(("smokestack_1", "smokestack_2")):
-        sx, sy = landmarks[key]
-        if 0 <= sx < STAGE_W and 0 <= sy < STAGE_H:
-            p = 0.55 + 0.45 * math.sin(t_global * (3.1 + idx * 1.3) + idx * 2.0)
-            rad = 22 if idx == 0 else 16
-            od.ellipse([sx - rad, sy - rad, sx + rad, sy + rad], fill=(235, 86, 26, int(36 * p)))
-            od.ellipse([sx - rad // 2, sy - rad // 2, sx + rad // 2, sy + rad // 2], fill=(255, 148, 48, int(48 * p)))
-
-    # Sweeping crimson searchlights from left-mid & far-right towers
-    def draw_cone(origin, base_deg, swing_deg, speed, phase, length, spread_rad, strength):
-        ox, oy = origin
-        ang = math.radians(base_deg + swing_deg * math.sin(t_global * speed + phase))
-        p_out1 = (ox + math.cos(ang - spread_rad) * length, oy + math.sin(ang - spread_rad) * length)
-        p_out2 = (ox + math.cos(ang + spread_rad) * length, oy + math.sin(ang + spread_rad) * length)
-        sp_in = spread_rad * 0.44
-        p_in1 = (ox + math.cos(ang - sp_in) * length, oy + math.sin(ang - sp_in) * length)
-        p_in2 = (ox + math.cos(ang + sp_in) * length, oy + math.sin(ang + sp_in) * length)
-        p_end = (ox + math.cos(ang) * length, oy + math.sin(ang) * length)
-        od.polygon([(ox, oy), p_out1, p_out2], fill=(224, 48, 40, int(32 * strength)))
-        od.polygon([(ox, oy), p_in1, p_in2], fill=(255, 114, 72, int(46 * strength)))
-        od.line([(ox, oy), p_end], fill=(255, 212, 184, int(52 * strength)), width=1)
-        od.ellipse([ox - 3, oy - 3, ox + 3, oy + 3], fill=(255, 198, 168, int(130 * strength)))
-
-    draw_cone(landmarks["beam_left"],  26.0, 14.0, 0.72, 0.0, 320.0, 0.072, 1.0)
-    draw_cone(landmarks["beam_right"], 149.0, 13.0, 0.58, 1.4, 300.0, 0.068, 0.95)
-
-    # Phase-shifted red aviation warning beacons (dimmer above stats header y=66 so text stays sharp)
-    for idx, (bx, by) in enumerate(landmarks["beacons"]):
-        if 0 <= bx < STAGE_W and 0 <= by < STAGE_H:
-            on = 0.25 + 0.75 * max(0.0, math.sin(t_global * (2.6 + idx * 0.45) + idx * 1.7)) ** 2.4
-            dim = 0.35 if by < 68 else 1.0
-            a = on * dim
-            od.ellipse([bx - 5, by - 5, bx + 5, by + 5], fill=(228, 42, 34, int(92 * a)))
-            od.rectangle([bx - 1, by - 1, bx + 1, by + 1], fill=(255, 196, 160, int(235 * a)))
-
-    # Soft additive-style alpha composite onto stage slice
-    base_rgba = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
-    return Image.alpha_composite(base_rgba, ov).convert("RGB")
-
-
-# =============================================================================
-# GITHUB LIVE STATS FETCHER
-# =============================================================================
-
 def fetch_github_stats(username, token):
+    """Pull live commits, peak day & streak (GraphQL -> public GitHub calendar -> offline fallback)."""
+    all_days = []
+
     if token:
         try:
             query = """
@@ -382,11 +246,12 @@ def fetch_github_stats(username, token):
     return 35, 20, 5
 
 
-# =============================================================================
-# GOBLIN 9-POSE EXTRACTOR & SKIN-TONE EQUALIZER
-# =============================================================================
-
 def clean_sprite_region(rgba_arr, target_h):
+    """
+    Extract one crisp rugged-cute goblin pose from a quadrant or single image.
+    Supports native PNG alpha OR flattened white backgrounds, punching enclosed
+    pure-white gaps between limbs/sack while keeping goggle glass & eye catchlights.
+    """
     arr = rgba_arr.copy()
     qh, qw = arr.shape[:2]
     edge_a = np.concatenate([arr[0, :, 3], arr[-1, :, 3], arr[:, 0, 3], arr[:, -1, 3]])
@@ -478,6 +343,10 @@ def clean_sprite_region(rgba_arr, target_h):
 
 
 def match_goblin_green_tones(poses):
+    """
+    Equalize goblin green skin luminance across all 9 poses so darker poses (like proud)
+    match the brighter core poses without altering red bandana, brown sack, eyes, or outlines.
+    """
     pose_keys = ["peek_l", "snatch", "proud", "sneak", "trip", "glance", "windup", "bolt_a", "bolt_b"]
     ref_keys = ["snatch", "sneak", "glance", "bolt_a", "peek_l"]
     stats = {}
@@ -574,58 +443,42 @@ def transform_sprite(spr_rgba, sx=1.0, sy=1.0, angle_deg=0.0):
 
 
 def build_base_terminal():
-    if os.path.exists(BG_IMAGE_PATH):
-        raw = np.array(Image.open(BG_IMAGE_PATH).convert("RGB").resize((W, H), Image.Resampling.LANCZOS), dtype=np.float32)
-        raw = np.power(np.clip(raw / 255.0, 0.0, 1.0), 1.18) * 255.0
-        raw *= np.array([1.03, 0.87, 0.89], dtype=np.float32)[None, None, :]
-        outer_arr = np.clip(raw * 0.72, 0, 255).astype(np.uint8)
-        bar_arr = np.clip(raw * 0.34, 0, 255).astype(np.uint8)
-        img = Image.fromarray(outer_arr, mode="RGB")
-        # Translucent dark glass for top title bar & footer log strip so outer slice stays continuous
-        bar_mask = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(bar_mask).rounded_rectangle([22, 20, W - 22, H - 20], radius=6, fill=255)
-        img.paste(Image.fromarray(bar_arr, mode="RGB"), (0, 0), bar_mask)
-        draw = ImageDraw.Draw(img)
-        draw.rounded_rectangle([12, 10, W - 12, H - 10], radius=8, outline=BORDER_DIM, width=2)
-        draw.rounded_rectangle([22, 20, W - 22, H - 20], radius=6, outline=BORDER_EMBER, width=2)
-        draw.line([(24, 48), (W - 24, 48)], fill=BORDER_EMBER, width=1)
-    else:
-        y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
-        top = np.array(BG_TOP, dtype=float)
-        bot = np.array(BG_BOT, dtype=float)
-        bg_arr = np.broadcast_to((top * (1.0 - y_grad) + bot * y_grad).astype(np.uint8), (H, W, 3)).copy()
-        img = Image.fromarray(bg_arr, mode="RGB")
-        draw = ImageDraw.Draw(img)
-        for gx in range(0, W, 16):
-            draw.line([(gx, 0), (gx, H)], fill=GRID_LINE)
-        for gy in range(0, H, 16):
-            draw.line([(0, gy), (W, gy)], fill=GRID_LINE)
-        draw.rounded_rectangle([12, 10, W - 12, H - 10], radius=8, outline=BORDER_DIM, width=2)
-        draw.rounded_rectangle([22, 20, W - 22, H - 20], radius=6, fill=PANEL_BG, outline=BORDER_EMBER, width=2)
-        draw.rectangle([24, 22, W - 24, 48], fill=(26, 12, 14))
-        draw.line([(24, 48), (W - 24, 48)], fill=BORDER_EMBER, width=1)
+    y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
+    top = np.array(BG_TOP, dtype=float)
+    bot = np.array(BG_BOT, dtype=float)
+    bg_arr = np.broadcast_to((top * (1.0 - y_grad) + bot * y_grad).astype(np.uint8), (H, W, 3)).copy()
+
+    img = Image.fromarray(bg_arr, mode="RGB")
+    draw = ImageDraw.Draw(img)
+
+    for gx in range(0, W, 16):
+        draw.line([(gx, 0), (gx, H)], fill=GRID_LINE)
+    for gy in range(0, H, 16):
+        draw.line([(0, gy), (W, gy)], fill=GRID_LINE)
+
+    draw.rounded_rectangle([12, 10, W - 12, H - 10], radius=8, outline=BORDER_DIM, width=2)
+    draw.rounded_rectangle([22, 20, W - 22, H - 20], radius=6, fill=PANEL_BG, outline=BORDER_EMBER, width=2)
+
+    draw.rectangle([24, 22, W - 24, 48], fill=(26, 12, 14))
+    draw.line([(24, 48), (W - 24, 48)], fill=BORDER_EMBER, width=1)
 
     draw.ellipse([36, 30, 46, 40], fill=MAGMA_CRIMSON)
     draw.ellipse([52, 30, 62, 40], fill=SOLAR_ORANGE)
     draw.ellipse([68, 30, 78, 40], fill=GOLD_BRIGHT)
 
-    draw_pixel_text(draw, 92, 31, "RITUL13@6REBELSINNER9 : ~/STATS", GOLD_BRIGHT, scale=1, shadow=(9, 4, 5))
-    draw_pixel_text(draw, W - 36, 31, "DAEMON // GOBLIN_HEIST", SOLAR_ORANGE, scale=1, align="right", shadow=(9, 4, 5))
+    draw_pixel_text(draw, 92, 31, "RITUL13@6REBELSINNER9 : ~/STATS", GOLD_BRIGHT, scale=1)
+    draw_pixel_text(draw, W - 36, 31, "DAEMON // GOBLIN_HEIST", SOLAR_ORANGE, scale=1, align="right")
 
+    # Grounded terminal floor rail with subtle tread notches
     draw.line([(36, FLOOR_Y), (W - 36, FLOOR_Y)], fill=BORDER_DIM, width=1)
     for nx in range(44, W - 40, 24):
         draw.line([(nx, FLOOR_Y + 1), (nx + 5, FLOOR_Y + 1)], fill=(42, 18, 17), width=1)
 
-    return img
-
-
-def draw_frame_chrome(draw):
-    """Draw foreground corner brackets & floor ledge above the backdrop window."""
-    draw.line([(24, 48), (W - 24, 48)], fill=BORDER_EMBER, width=1)
-    draw.line([(24, FLOOR_Y), (W - 24, FLOOR_Y)], fill=BORDER_EMBER, width=1)
     for cx, cy, dx, dy in [(30, 56, 7, 7), (W - 30, 56, -7, 7), (30, H - 28, 7, -7), (W - 30, H - 28, -7, -7)]:
         draw.line([(cx, cy), (cx + dx, cy)], fill=SOLAR_ORANGE, width=1)
         draw.line([(cx, cy), (cx, cy + dy)], fill=SOLAR_ORANGE, width=1)
+
+    return img
 
 
 def draw_pixel_flame(draw, cx, cy, phase, scale=1.0):
@@ -648,23 +501,6 @@ def draw_pixel_flame(draw, cx, cy, phase, scale=1.0):
     draw.rectangle([cx - 1, cy + 1, cx + 1, cy + 3], fill=WHITE_HOT)
 
 
-def draw_flame_glow(frame, cx, cy, scale=1.0, strength=1.0, t_global=0.0):
-    if strength <= 0.04:
-        return
-    pulse = 0.88 + 0.12 * math.sin(t_global * 14.0)
-    st = strength * pulse
-    r_out = max(14, int(round(26 * scale)))
-    r_mid = max(9, int(round(16 * scale)))
-    r_in = max(5, int(round(9 * scale)))
-    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    ld.ellipse([cx - r_out, cy - r_out, cx + r_out, cy + r_out], fill=(212, 42, 34, int(min(255, 92 * st))))
-    ld.ellipse([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], fill=(255, 118, 30, int(min(255, 128 * st))))
-    ld.ellipse([cx - r_in, cy - r_in, cx + r_in, cy + r_in], fill=(255, 224, 122, int(min(255, 152 * st))))
-    layer = layer.filter(ImageFilter.GaussianBlur(radius=4.5))
-    frame.paste(layer, (0, 0), layer)
-
-
 def draw_pixel_coin(draw, cx, cy, spin_phase):
     w = max(3, int(round(6 + 2 * math.cos(spin_phase))))
     h = 7
@@ -683,7 +519,26 @@ def draw_dust_cloud(draw, x, y, prog, scale=1.0):
     draw.rectangle([x - r + 3, y - r - 1, x + r - 2, y + 1], fill=col)
 
 
+def draw_flame_glow(frame, cx, cy, scale=1.0, strength=1.0, t_global=0.0):
+    """Warm blurred radial halo behind the returning bounce flame & restored STREAK slot."""
+    if strength <= 0.04:
+        return
+    pulse = 0.88 + 0.12 * math.sin(t_global * 14.0)
+    st = strength * pulse
+    r_out = max(14, int(round(26 * scale)))
+    r_mid = max(9, int(round(16 * scale)))
+    r_in = max(5, int(round(9 * scale)))
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.ellipse([cx - r_out, cy - r_out, cx + r_out, cy + r_out], fill=(212, 42, 34, int(min(255, 92 * st))))
+    ld.ellipse([cx - r_mid, cy - r_mid, cx + r_mid, cy + r_mid], fill=(255, 118, 30, int(min(255, 128 * st))))
+    ld.ellipse([cx - r_in, cy - r_in, cx + r_in, cy + r_in], fill=(255, 224, 122, int(min(255, 152 * st))))
+    layer = layer.filter(ImageFilter.GaussianBlur(radius=4.5))
+    frame.paste(layer, (0, 0), layer)
+
+
 def draw_impact_slash(frame, draw, cx, cy, stage):
+    """Crisp 5-frame (400ms) amber/crimson kinetic slash, cross-glint & radial hit flash."""
     if stage in (0, 1):
         fl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         fd = ImageDraw.Draw(fl)
@@ -707,6 +562,7 @@ def draw_impact_slash(frame, draw, cx, cy, stage):
         draw.line([(cx - 42, cy - 35), (cx + 40, cy + 31)], fill=MAGMA_CRIMSON, width=8)
         draw.line([(cx - 39, cy - 32), (cx + 37, cy + 28)], fill=SOLAR_ORANGE, width=5)
         draw.line([(cx - 34, cy - 28), (cx + 32, cy + 24)], fill=WHITE_HOT, width=2)
+        # Secondary cross-slash glint for extra comic punch
         draw.line([(cx - 22, cy + 16), (cx + 22, cy - 18)], fill=GOLD_BRIGHT, width=3)
         draw.line([(cx - 18, cy + 13), (cx + 18, cy - 15)], fill=WHITE_HOT, width=1)
         for ang, ln in ((0.35, 34), (1.35, 27), (2.45, 31), (3.65, 33), (4.85, 28), (5.75, 30)):
@@ -719,22 +575,27 @@ def draw_impact_slash(frame, draw, cx, cy, stage):
         draw.line([(cx - 35, cy - 29), (cx + 38, cy + 28)], fill=GOLD_BRIGHT, width=3)
         draw.line([(cx - 28, cy - 23), (cx + 30, cy + 22)], fill=WHITE_HOT, width=1)
         for ang, ln in ((0.4, 36), (1.5, 29), (2.7, 33), (3.9, 34), (5.0, 29)):
-            x0, y0 = cx + math.cos(ang) * 16, cy + math.sin(ang) * 16
-            x1, y1 = cx + math.cos(ang) * ln, cy + math.sin(ang) * ln
+            x0 = cx + math.cos(ang) * 16
+            y0 = cy + math.sin(ang) * 16
+            x1 = cx + math.cos(ang) * ln
+            y1 = cy + math.sin(ang) * ln
             draw.line([(x0, y0), (x1, y1)], fill=SOLAR_ORANGE, width=2)
     elif stage == 3:
         draw.line([(cx - 32, cy - 26), (cx + 38, cy + 30)], fill=MAGMA_CRIMSON, width=3)
         draw.line([(cx - 24, cy - 20), (cx + 32, cy + 25)], fill=SOLAR_ORANGE, width=1)
         for ang, rad in ((0.35, 36), (1.45, 30), (2.65, 38), (3.85, 34), (4.95, 35), (5.8, 30)):
-            sx, sy = int(cx + math.cos(ang) * rad), int(cy + math.sin(ang) * rad)
+            sx = int(cx + math.cos(ang) * rad)
+            sy = int(cy + math.sin(ang) * rad)
             draw.rectangle([sx - 1, sy - 1, sx + 1, sy + 1], fill=GOLD_BRIGHT if rad >= 35 else SOLAR_ORANGE)
     elif stage == 4:
         for ang, rad in ((0.3, 40), (1.5, 34), (2.6, 42), (3.9, 38), (5.1, 39), (5.8, 33)):
-            sx, sy = int(cx + math.cos(ang) * rad), int(cy + math.sin(ang) * rad)
+            sx = int(cx + math.cos(ang) * rad)
+            sy = int(cy + math.sin(ang) * rad)
             draw.rectangle([sx, sy, sx + 1, sy + 1], fill=SOLAR_ORANGE if rad >= 38 else MAGMA_CRIMSON)
 
 
 def draw_speech_tag(draw, x, y, text, fade=1.0):
+    """Crisp scale=2 comic speech callout with seamless tail & breathing room."""
     if fade <= 0.08:
         return
     pad_x, pad_y = 6, 4
@@ -749,6 +610,7 @@ def draw_speech_tag(draw, x, y, text, fade=1.0):
     sh = lerp_color(PANEL_BG, (14, 6, 8), fade)
 
     draw.rectangle([x, y, x + bw, y + bh], fill=bg, outline=bd, width=1)
+    # Seamless angled speech tail pointing down-left toward goblin's hood
     draw.polygon([(x + 4, y + bh), (x + 14, y + bh), (x - 8, y + bh + 8)], fill=bg)
     draw.line([(x + 5, y + bh), (x + 13, y + bh)], fill=bg, width=1)
     draw.line([(x + 4, y + bh), (x - 8, y + bh + 8)], fill=bd, width=1)
@@ -853,31 +715,29 @@ def draw_straight_scope_lock(frame, draw, scope_x, scope_y, lock_prog, t_global)
                 draw.ellipse([px - 4, py - 4, px + 4, py + 4], fill=WHITE_HOT, outline=GOLD_BRIGHT)
 
 
-def make_palette_anchor(width):
-    """Tiny color anchor guaranteeing crisp HUD greens, gold, red, and dystopian crimson sky."""
-    ramps = [
-        [(10, 8, 10), (28, 11, 14), (58, 22, 24), (108, 32, 28), (168, 46, 36), (224, 68, 42), (255, 134, 52), (255, 214, 107), (255, 248, 224)],
-        [(36, 62, 34), (62, 104, 54), (94, 148, 72), (118, 224, 142), (168, 152, 128), (126, 104, 92), (72, 48, 42)],
-    ]
-    strip = np.zeros((16, width, 3), dtype=np.uint8)
-    for r_i, ramp in enumerate(ramps):
-        n = len(ramp) - 1
-        y0, y1 = r_i * 8, (r_i + 1) * 8
-        for x in range(width):
-            t = (x / max(1, width - 1)) * n
-            i = min(n - 1, int(t))
-            strip[y0:y1, x] = lerp_color(ramp[i], ramp[i + 1], t - i)
-    return strip
-
-
 def main():
     total_commits, peak_day, streak_days = fetch_github_stats(USERNAME, TOKEN)
     poses = load_all_goblin_poses()
     base_term = build_base_terminal()
-    stage_bg, landmarks = load_dystopian_backdrop(BG_IMAGE_PATH)
-    fog_mid = build_seamless_fog(62, STAGE_W, seed=11)
-    fog_low = build_seamless_fog(48, STAGE_W, seed=29)
 
+    if not TOKEN:
+        names = ["peek_l", "snatch", "proud", "sneak", "trip", "glance", "windup", "bolt_a", "bolt_b"]
+        total_w = sum(poses[n].width + 10 for n in names) + 10
+        dbg = Image.new("RGB", (total_w, 132), (24, 38, 46))
+        dd = ImageDraw.Draw(dbg)
+        for y in range(0, 132, 10):
+            for x in range(0, total_w, 10):
+                if ((x // 10) + (y // 10)) % 2 == 0:
+                    dd.rectangle([x, y, x + 9, y + 9], fill=(34, 52, 62))
+        ox = 10
+        for n in names:
+            sp = poses[n]
+            dbg.paste(sp, (ox, 122 - sp.height), sp)
+            ox += sp.width + 10
+        dbg.save("debug_goblin_v3_poses.png")
+        print("Saved debug_goblin_v3_poses.png (local 9-pose skin-tone check — do not commit).")
+
+    # Ambient drifting embers matching header_unified.gif & trigun_contrib.gif (weighted toward right half)
     rng = np.random.default_rng(2027)
     embers = []
     for i in range(40):
@@ -894,7 +754,6 @@ def main():
     durations = []
     key_indices = []
     polish_idxs = {}
-    TXT_SH = (9, 4, 5)
 
     def render_frame(
         t_global,
@@ -925,26 +784,20 @@ def main():
         ms=80,
     ):
         frame = base_term.copy()
-
-        # Paste animated dystopian viewport strictly inside the terminal glass (24,48..776,234)
-        stage_img = draw_dystopian_fx(stage_bg, landmarks, fog_mid, fog_low, t_global)
-        frame.paste(stage_img, (STAGE_X0, STAGE_Y0))
-
         draw = ImageDraw.Draw(frame)
-        draw_frame_chrome(draw)
 
-        # Foreground rising embers synced to header_unified & trigun_contrib
+        # Ambient background embers inside main terminal stage (adds warmth & fills bare right half)
         for ex0, ey0, v_up, v_dx, ph, sz, kind in embers:
             span_y = FLOOR_Y - 122
             ey = 118 + ((ey0 - 118 - t_global * v_up) % span_y)
             ex = 32 + ((ex0 - 32 + t_global * v_dx + math.sin(t_global * 1.6 + ph) * 5.0) % (W - 64))
-            flick = 0.50 + 0.50 * math.sin(t_global * 3.8 + ph)
-            target_c = (212, 68, 46) if kind == 0 else ((248, 126, 52) if kind == 1 else (158, 98, 92))
-            col = lerp_color((24, 12, 14), target_c, flick * 0.85)
+            flick = 0.45 + 0.55 * math.sin(t_global * 3.8 + ph)
+            target_c = (182, 54, 42) if kind == 0 else ((218, 98, 46) if kind == 1 else (126, 76, 72))
+            col = lerp_color(PANEL_BG, target_c, flick * 0.68)
             draw.rectangle([int(ex), int(ey), int(ex) + sz - 1, int(ey) + sz - 1], fill=col)
 
-        # Top command line + blinking cursor + right 6-bar equalizer (with crisp shadows over clouds)
-        draw_pixel_text(draw, 40, 62, "$ CAT ~/STATS --LIVE", SOLAR_ORANGE, scale=2, shadow=TXT_SH)
+        # Top command line + blinking gold block cursor + right-side 6-bar micro-equalizer
+        draw_pixel_text(draw, 40, 62, "$ CAT ~/STATS --LIVE", SOLAR_ORANGE, scale=2)
         if int(t_global * 2.6) % 2 == 0:
             draw.rectangle([286, 62, 295, 75], fill=GOLD_BRIGHT)
 
@@ -955,27 +808,27 @@ def main():
             draw.rectangle([bx_bar, 75 - lvl_b, bx_bar + 3, 75], fill=cb)
 
         y_stat = 90
-        draw_pixel_text(draw, 40, y_stat, "COMMITS:", TEXT_MUTED, scale=2, shadow=TXT_SH)
-        draw_pixel_text(draw, 142, y_stat, f"{total_commits}", WHITE_HOT, scale=2, shadow=TXT_SH)
-        draw_pixel_text(draw, 198, y_stat, "| PEAK:", TEXT_MUTED, scale=2, shadow=TXT_SH)
-        draw_pixel_text(draw, 290, y_stat, f"{peak_day}", GOLD_BRIGHT, scale=2, shadow=TXT_SH)
-        draw_pixel_text(draw, 386, y_stat, "| STREAK:", TEXT_MUTED, scale=2, shadow=TXT_SH)
+        draw_pixel_text(draw, 40, y_stat, "COMMITS:", TEXT_MUTED, scale=2)
+        draw_pixel_text(draw, 142, y_stat, f"{total_commits}", WHITE_HOT, scale=2)
+        draw_pixel_text(draw, 198, y_stat, "| PEAK:", TEXT_MUTED, scale=2)
+        draw_pixel_text(draw, 290, y_stat, f"{peak_day}", GOLD_BRIGHT, scale=2)
+        draw_pixel_text(draw, 386, y_stat, "| STREAK:", TEXT_MUTED, scale=2)
 
         sx_val = 504
         if streak_state == "ok":
             draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global)
-            draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", GOLD_BRIGHT, scale=2, shadow=TXT_SH)
+            draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", GOLD_BRIGHT, scale=2)
         elif streak_state == "restored":
             if flame_glow > 0.04:
                 draw_flame_glow(frame, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], scale=1.35, strength=flame_glow, t_global=t_global)
             draw_pixel_flame(draw, STREAK_FLAME_XY[0], STREAK_FLAME_XY[1], t_global, scale=1.32)
             col = WHITE_HOT if int(t_global * 16) % 2 == 0 else GOLD_BRIGHT
-            draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", col, scale=2, shadow=TXT_SH)
+            draw_pixel_text(draw, sx_val + 24, y_stat, f"{streak_days} DAYS", col, scale=2)
         elif streak_state in ("snatched", "stolen"):
             col = TEXT_ALERT if int(t_global * 8) % 2 == 0 else SOLAR_ORANGE
-            draw_pixel_text(draw, sx_val, y_stat, "[!] STOLEN!", col, scale=2, shadow=TXT_SH)
+            draw_pixel_text(draw, sx_val, y_stat, "[!] STOLEN!", col, scale=2)
 
-        draw.line([(36, 114), (W - 36, 114)], fill=BORDER_EMBER, width=1)
+        draw.line([(36, 114), (W - 36, 114)], fill=BORDER_DIM, width=1)
 
         for d_item in dust_list:
             if len(d_item) == 4:
@@ -1010,8 +863,9 @@ def main():
             frame.paste(stage, (0, 0), stage)
 
         if clip_floor:
-            draw.line([(24, FLOOR_Y), (W - 24, FLOOR_Y)], fill=BORDER_EMBER, width=1)
+            draw.line([(36, FLOOR_Y), (W - 36, FLOOR_Y)], fill=BORDER_EMBER, width=1)
 
+        # Crisp flame trail behind returning bounce arc
         for tx, ty, tsz, tcol in flame_trail:
             if 26 < tx < W - 26 and 52 < ty < FLOOR_Y:
                 draw.rectangle([int(tx) - tsz // 2, int(ty) - tsz // 2, int(tx) + tsz // 2, int(ty) + tsz // 2], fill=tcol)
@@ -1064,10 +918,7 @@ def main():
     # =========================================================================
 
     # STEP 0 [0.00-1.40s] (14 x 100ms = 1400ms): Clean readable live stats hold
-    for k in range(14):
-        if k == 6:
-            key_indices.append(len(raw_frames))
-            polish_idxs["hold"] = len(raw_frames)
+    for _ in range(14):
         render_frame(
             t,
             streak_state="ok",
@@ -1114,8 +965,9 @@ def main():
         )
         t += 0.080
 
-    # STEP 2 [3.64-4.20s] (8 x 70ms = 560ms): Smooth spring-hop out of peek ledge -> landing squash
+    # STEP 2 [3.64-4.20s] (8 x 70ms = 560ms): Smooth spring-hop out of peek ledge -> airborne -> landing squash
     hop_plan = [
+        # (y_off, sx, sy, clip_floor, dust)
         (26,  0.88, 1.12, True,  ()),
         (5,   0.90, 1.10, True,  ()),
         (-22, 0.93, 1.08, False, ()),
@@ -1142,7 +994,7 @@ def main():
         )
         t += 0.070
 
-    # STEP 3 [4.20-5.00s] (10 x 80ms = 800ms): Smooth yoink straight from STREAK slot into hands/sack
+    # STEP 3 [4.20-5.00s] (10 x 80ms = 800ms): Smooth yoink straight from STREAK slot (512,96) into hands/sack!
     for k in range(10):
         u = k / 9.0
         if k == 4:
@@ -1172,7 +1024,7 @@ def main():
         )
         t += 0.080
 
-    # STEP 4 [5.00-6.20s] (15 x 80ms = 1200ms): Proud bounce holding flame beside hands/sack -> stash
+    # STEP 4 [5.00-6.20s] (15 x 80ms = 1200ms): Proud bounce holding flame beside hands/sack (NOT over head) -> stash
     for k in range(15):
         if k == 6:
             key_indices.append(len(raw_frames))
@@ -1219,7 +1071,7 @@ def main():
             )
         t += 0.080
 
-    # STEP 5 [6.20-6.76s] (8 x 70ms = 560ms): Sneaky tiptoe start
+    # STEP 5 [6.20-6.76s] (8 x 70ms = 560ms): Sneaky tiptoe start (slightly wider stride)
     for k in range(8):
         u = k / 7.0
         step_bob = -4 if k in (1, 2, 5, 6) else 0
@@ -1317,7 +1169,7 @@ def main():
         )
         t += 0.090
 
-    # STEP 9 [10.60-11.40s] (10 x 80ms = 800ms): Smirk, coil + "STILL TAKING IT." callout
+    # STEP 9 [10.60-11.40s] (10 x 80ms = 800ms): Smirk, sprinter coil + promoted "STILL TAKING IT." callout
     for k in range(10):
         if k == 5:
             key_indices.append(len(raw_frames))
@@ -1387,7 +1239,7 @@ def main():
         )
         t += 0.070
 
-    # STEP 11 [12.94-14.14s] (20 x 60ms = 1200ms): Bigger glowing flame bounces back into STREAK slot
+    # STEP 11 [12.94-14.14s] (20 x 60ms = 1200ms): Bigger glowing flame bounces back into STREAK slot!
     def flame_arc_xy(idx):
         if idx <= 6:
             hu = idx / 6.0
@@ -1483,6 +1335,9 @@ def main():
 
     # STEP 12 [14.14-14.94s] (10 x 80ms = 800ms): Streak restored flash + glowing spark ring
     for k in range(10):
+        if k == 1:
+            key_indices.append(len(raw_frames))
+            polish_idxs["restore"] = len(raw_frames)
         spks = []
         if k < 5:
             rad = 14 + k * 8
@@ -1504,7 +1359,7 @@ def main():
         )
         t += 0.080
 
-    # STEP 13 [14.94-15.38s] (4 x 110ms = 440ms): Smooth animated loop seam
+    # STEP 13 [14.94-15.38s] (4 x 110ms = 440ms): Smooth animated loop seam matching header & Trigun
     for _ in range(4):
         render_frame(
             t,
@@ -1518,8 +1373,7 @@ def main():
     assert sum(durations) == 15380, f"Timeline mismatch: {sum(durations)} ms != 15380 ms"
 
     sample_idxs = sorted(set(list(np.linspace(0, len(raw_frames) - 1, 16, dtype=int)) + key_indices))
-    anchor = make_palette_anchor(W)
-    strip = np.vstack([raw_frames[idx] for idx in sample_idxs] + [anchor, anchor])
+    strip = np.vstack([raw_frames[idx] for idx in sample_idxs])
     master_palette = Image.fromarray(strip, mode="RGB").quantize(colors=256, method=Image.Quantize.FASTOCTREE)
 
     frames = [
@@ -1527,15 +1381,15 @@ def main():
         for arr in raw_frames
     ]
 
-    if (not TOKEN or os.environ.get("DEBUG_GOBLIN") == "1") and all(k in polish_idxs for k in ("hold", "slash", "speech", "bounce")):
+    if not TOKEN and all(k in polish_idxs for k in ("slash", "speech", "bounce", "restore")):
         dbg_p = np.vstack([
-            np.array(frames[polish_idxs["hold"]].convert("RGB")),
             np.array(frames[polish_idxs["slash"]].convert("RGB")),
             np.array(frames[polish_idxs["speech"]].convert("RGB")),
             np.array(frames[polish_idxs["bounce"]].convert("RGB")),
+            np.array(frames[polish_idxs["restore"]].convert("RGB")),
         ])
-        Image.fromarray(dbg_p, mode="RGB").save("debug_goblin_bg.png")
-        print("Saved debug_goblin_bg.png (4-row check: backdrop hold / slash / speech / bounce — do not commit).")
+        Image.fromarray(dbg_p, mode="RGB").save("debug_goblin_polish.png")
+        print("Saved debug_goblin_polish.png (4-row check: slash / speech / bounce / restore — do not commit).")
 
     frames[0].save(
         OUTPUT_PATH,
