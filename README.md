@@ -5,7 +5,7 @@
 ### Contribution HUD
 
 <p align="center">
-  <img src="./trigun_contrib.gif?v=1798809202" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
+  <img src="./trigun_contrib.gif?v=1798809262" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
 </p>
 
 <p align="center">
