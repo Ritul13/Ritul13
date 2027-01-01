@@ -830,32 +830,67 @@ def draw_shockwave_ring_additive(frame_rgb, cx, cy, prog):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
-def overlay_barrel_smoke_rgba(frame_rgb, mx, my, t_global, intensity=1.0):
+def overlay_barrel_smoke_rgba(frame_rgb, mx, my, t_global, intensity=1.0, tip_glow=True):
     """
-    Alpha-composited pixel-stepped heat smoke curling directly off the active pose's exact muzzle tip
-    (zero dark lerping squares over borders or grid lines).
+    Alpha-composited billowing pixel-stepped heat smoke curling directly off the active pose's
+    exact muzzle tip — clustered puffs with warm ember-ash core so it reads clearly above background ash.
     """
     if intensity <= 0.05:
         return frame_rgb
     smoke = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sd = ImageDraw.Draw(smoke)
 
-    for i in range(11):
-        u = (t_global * 0.82 + i * 0.095) % 1.0
-        sy = (my - 1.0) - u * 52.0
-        sx = mx + math.sin(u * 5.2 + i * 1.6 + t_global * 2.1) * (3.5 + u * 7.5) + u * 8.0
-        fade = math.sin(u * math.pi) * intensity
+    # Residual barrel-tip heat glow on lowered steel muzzle
+    if tip_glow and intensity > 0.12:
+        glow_pulse = 0.78 + 0.22 * math.sin(t_global * 8.5)
+        g_a = intensity * glow_pulse
+        gm = Image.new("L", (W, H), 0)
+        gd = ImageDraw.Draw(gm)
+        gd.ellipse([mx - 6, my - 6, mx + 6, my + 6], fill=int(min(255, 195 * g_a)))
+        gd.ellipse([mx - 2, my - 2, mx + 2, my + 2], fill=int(min(255, 245 * g_a)))
+        gf = m3(np.array(gm.filter(ImageFilter.GaussianBlur(radius=2.2)), dtype=float) / 255.0)
+        base_f = frame_rgb.astype(float) + gf * np.array([255.0, 128.0, 44.0])[None, None, :] * 0.62
+        frame_rgb = np.clip(base_f, 0, 255).astype(np.uint8)
+
+    # Clustered curling plume (16 staggered puffs growing as they rise & cool)
+    for i in range(16):
+        u = (t_global * 0.78 + i * (1.0 / 16.0)) % 1.0
+        sy = (my - 1.0) - u * 66.0
+        sway = math.sin(u * 5.6 + i * 1.45 + t_global * 2.2) * (2.5 + u * 10.5)
+        sx = mx + sway + u * 12.0
+        fade = min(1.0, u / 0.10) * ((1.0 - u) ** 0.85) * intensity
         if fade > 0.10 and 18 < sy < H - 18 and 18 < sx < W - 18:
-            sz = 2 if u < 0.22 else (3 if u < 0.62 else 4)
-            if u < 0.28:
-                rgb_s = (224, 118, 62)
-            elif u < 0.64:
-                rgb_s = (148, 96, 88)
+            sz = 3 if u < 0.20 else (4 if u < 0.48 else (5 if u < 0.76 else 6))
+            if u < 0.18:
+                rgb_s = (255, 168, 92) if (i % 2 == 0) else (242, 134, 72)
+                rgb_sub = (214, 96, 54)
+            elif u < 0.56:
+                rgb_s = (206, 178, 172) if (i % 3 != 0) else (184, 152, 148)
+                rgb_sub = (156, 124, 122)
             else:
-                rgb_s = (102, 74, 76)
-            alpha_s = int(min(215, 195 * fade))
+                rgb_s = (156, 132, 136)
+                rgb_sub = (118, 96, 102)
+            a_core = int(min(238, 224 * fade))
+            a_sub = int(min(170, 145 * fade))
             px, py = int(sx // 2) * 2, int(sy // 2) * 2
-            sd.rectangle([px, py, px + sz - 1, py + sz - 1], fill=(*rgb_s, alpha_s))
+            ox = 2 if (i % 2 == 0) else -2
+            sd.rectangle([px + ox, py + 2, px + ox + sz - 1, py + 2 + sz - 1], fill=(*rgb_sub, a_sub))
+            sd.rectangle([px, py, px + sz - 1, py + sz - 1], fill=(*rgb_s, a_core))
+            if sz >= 4 and u < 0.65:
+                hi_a = int(min(200, 150 * fade))
+                sd.rectangle([px, py, px + 1, py + 1], fill=(246, 224, 212, hi_a))
+
+    # 3 tiny flickering sparks peeling directly off the hot barrel tip
+    if intensity > 0.30:
+        for j in range(3):
+            uj = (t_global * 1.15 + j * 0.34) % 1.0
+            if uj < 0.65:
+                kx = mx + math.sin(uj * 9.0 + j * 2.1 + t_global * 3.0) * 6.0 + uj * 9.0
+                ky = my - 2.0 - uj * 36.0
+                kf = (1.0 - uj / 0.65) * intensity
+                if 18 < kx < W - 18 and 18 < ky < H - 18 and kf > 0.15:
+                    scol = (255, 224, 130, int(235 * kf)) if j == 0 else (255, 138, 52, int(225 * kf))
+                    sd.rectangle([int(kx), int(ky), int(kx) + 1, int(ky) + 1], fill=scol)
 
     base_rgba = Image.fromarray(frame_rgb, mode="RGB").convert("RGBA")
     return np.array(Image.alpha_composite(base_rgba, smoke).convert("RGB"), dtype=np.uint8)
@@ -864,7 +899,7 @@ def overlay_barrel_smoke_rgba(frame_rgb, mx, my, t_global, intensity=1.0):
 def make_palette_anchor(width):
     ramps = [
         [(10, 8, 10), (24, 12, 16), (34, 15, 21), (56, 23, 30), (88, 26, 32), (112, 18, 24), (178, 28, 30), (226, 44, 34), (255, 102, 28), (255, 188, 58), (255, 228, 128), (255, 248, 224)],
-        [(34, 36, 42), (62, 66, 76), (98, 104, 118), (126, 86, 82), (142, 150, 166), (188, 196, 212)],
+        [(34, 36, 42), (62, 66, 76), (98, 104, 118), (126, 86, 82), (142, 150, 166), (156, 132, 136), (188, 196, 212), (206, 178, 172)],
         [(92, 62, 34), (154, 106, 48), (184, 54, 42), (208, 158, 72), (246, 206, 112), (255, 234, 168)],
     ]
     strip = np.zeros((30, width, 3), dtype=np.uint8)
@@ -1187,7 +1222,8 @@ def main():
         if smoke_lvl > 0.05 and pose_key is not None:
             sm_pt = muzzles.get(pose_key, muzzles["aim"])
             frame_u8 = overlay_barrel_smoke_rgba(
-                frame_u8, sm_pt[0] + pose_dx, sm_pt[1] + pose_dy, t_global, intensity=smoke_lvl
+                frame_u8, sm_pt[0] + pose_dx, sm_pt[1] + pose_dy, t_global,
+                intensity=smoke_lvl, tip_glow=(pose_key == "cooldown"),
             )
 
         # 9. Additive combat HUD FX (anchored strictly to matching pose muzzles!)
@@ -1355,7 +1391,7 @@ def main():
             pose_key="cooldown",
             pose_dy=breath,
             glow_boost=0.55 * (1.0 - 0.5 * u),
-            smoke_lvl=1.0 - 0.25 * u,
+            smoke_lvl=1.0 - 0.18 * u,
             stats_prog=0.45 + 0.55 * u,
             coord_text=f"NODE: [W{peak_c+1:02d}:D{peak_r+1}] // {contrib['peak_cell_count']} HIT",
             t_global=t,
@@ -1388,7 +1424,7 @@ def main():
             pose_key="cooldown",
             pose_dy=breath,
             glow_boost=glow_b,
-            smoke_lvl=0.68 - 0.20 * u,
+            smoke_lvl=0.82 - 0.20 * u,
             stats_prog=1.0,
             shimmer_u=sh_u,
             coord_text=f"NODE: [W{peak_c+1:02d}:D{peak_r+1}] // {contrib['peak_cell_count']} HIT",
@@ -1407,22 +1443,70 @@ def main():
         heatmap_lit=1.0,
         pose_key="cooldown",
         glow_boost=0.20,
-        smoke_lvl=0.35,
+        smoke_lvl=0.55,
         stats_prog=1.0,
         coord_text="SYS // STANDBY",
         t_global=t,
         show_hot_embers=True,
     ).astype(float)
 
+    # Precompute lingering Peak Day (W31:D2) ember masks to mirror header_unified.gif's lingering eyes
+    px0, py0 = gx0 + peak_c * cell_step, gy0 + peak_r * cell_step
+    px1, py1 = px0 + cell_sz - 1, py0 + cell_sz - 1
+    emb_tile_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(emb_tile_im).rounded_rectangle([px0, py0, px1, py1], radius=2, fill=255)
+    emb_tile_f = m3(np.array(emb_tile_im, dtype=float) / 255.0)
+
+    emb_core_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(emb_core_im).rectangle([px0 + 3, py0 + 3, px1 - 3, py1 - 3], fill=255)
+    emb_core_f = m3(np.array(emb_core_im, dtype=float) / 255.0)
+
+    emb_halo_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(emb_halo_im).rounded_rectangle([px0 - 1, py0 - 1, px1 + 1, py1 + 1], radius=3, fill=255)
+    emb_halo_f = m3(np.array(emb_halo_im.filter(ImageFilter.GaussianBlur(radius=5.2)), dtype=float) / 255.0)
+
+    diag_ember_idx = len(raw_frames) + 25
     for k in range(35):
         u = k / 34.0
-        if k == 16:
+        if k in (14, 25):
             key_indices.append(len(raw_frames))
-        thresh = smoothstep(u) * 1.22 - 0.08
+        # Rest of HUD dissolves completely by u = 0.62, leaving the lone Peak Day node glowing in obsidian
+        u_scene = min(1.0, u / 0.62)
+        thresh = smoothstep(u_scene) * 1.24 - 0.08
         keep = m3(smoothstep_arr((dissolve_field - thresh) / 0.14))
-        ember_edge = m3((np.exp(-(((dissolve_field - thresh) / 0.042) ** 2)) ** 1.5) * (1.0 - u) * 0.78)
+        ember_edge = m3((np.exp(-(((dissolve_field - thresh) / 0.042) ** 2)) ** 1.5) * (1.0 - u_scene) * 0.78)
         frame = obsidian_canvas.astype(float) * (1.0 - keep) + end_clean * keep
         frame += ember_edge * np.array([255.0, 118.0, 32.0])[None, None, :]
+
+        if u < 0.56:
+            e_fade = 1.0
+            e_heat = 1.0 - 0.18 * (u / 0.56)
+        elif u < 0.99:
+            eu = (u - 0.56) / 0.43
+            pulse = 0.90 + 0.10 * math.sin(eu * math.pi * 3.0)
+            e_fade = ((1.0 - smoothstep(eu)) ** 1.05) * pulse
+            e_heat = max(0.0, 0.82 * (1.0 - eu * 1.15))
+        else:
+            e_fade = 0.0
+            e_heat = 0.0
+
+        if e_fade > 0.01:
+            if e_heat > 0.55:
+                ht = (e_heat - 0.55) / 0.45
+                tile_col = np.array(lerp_color(GOLD_BRIGHT, WHITE_HOT, ht), dtype=float)
+                halo_col = np.array(lerp_color(SOLAR_ORANGE, GOLD_BRIGHT, ht * 0.65), dtype=float)
+            else:
+                ht = e_heat / 0.55
+                tile_col = np.array(lerp_color(DEEP_CRIMSON, GOLD_BRIGHT, ht), dtype=float)
+                halo_col = np.array(lerp_color(MAGMA_CRIMSON, SOLAR_ORANGE, ht), dtype=float)
+            core_col = np.array(lerp_color(MAGMA_CRIMSON, WHITE_HOT, min(1.0, e_heat * 1.25)), dtype=float)
+
+            tile_alpha = emb_tile_f * min(1.0, e_fade * 1.15)
+            core_alpha = emb_core_f * e_fade * 0.72
+            frame = frame * (1.0 - tile_alpha) + tile_col[None, None, :] * tile_alpha
+            frame = frame * (1.0 - core_alpha) + core_col[None, None, :] * core_alpha
+            frame += emb_halo_f * halo_col[None, None, :] * (e_fade * 0.78)
+
         raw_frames.append(np.clip(frame, 0, 255).astype(np.uint8))
         durations.append(40)
         t += 0.040
@@ -1445,9 +1529,10 @@ def main():
         np.array(q_frames[diag_fire_idx].convert("RGB")),
         np.array(q_frames[diag_cool_idx].convert("RGB")),
         np.array(q_frames[diag_active_idx].convert("RGB")),
+        np.array(q_frames[diag_ember_idx].convert("RGB")),
     ])
     Image.fromarray(diag, mode="RGB").save("debug_contrib_check.png")
-    print("Saved debug_contrib_check.png (6-row check: scan / deploy / lock / fire / cooldown / active).")
+    print("Saved debug_contrib_check.png (7-row check: scan / deploy / lock / fire / cooldown / active / standby ember).")
 
     q_frames[0].save(
         OUTPUT_PATH,
