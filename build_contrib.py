@@ -36,13 +36,14 @@ HUD_LABEL = (176, 122, 106)
 
 # Full-Crimson LED Heatmap Ramp: Empty -> L1 -> L2 -> L3 -> L4 -> Peak Day
 HEAT_COLORS = {
-    0: (24, 12, 16),     # Obsidian-burgundy empty cell
+    0: (34, 15, 21),     # Lifted obsidian-burgundy empty cell (readable across MAY-NOV)
     1: (106, 18, 24),    # Deep blood crimson
     2: (188, 32, 32),    # Bright magma crimson
     3: (248, 92, 28),    # Solar crimson-orange
     4: (255, 192, 62),   # Molten gold
     5: (255, 246, 218),  # White-hot Peak Day core
 }
+CELL_RIM_EMPTY = (56, 23, 30)
 
 # Crisp 5x7 micro-pixel font (identical to header_unified.gif)
 FONT_5X7 = {
@@ -93,7 +94,7 @@ FONT_5X7 = {
 
 
 def m3(mask_2d):
-    """Strict (H, W, 1) broadcast guard to guarantee zero numpy shape errors."""
+    """Strict (H, W, 1) broadcast guard to prevent numpy shape errors."""
     assert mask_2d.ndim == 2, f"Expected 2D mask, got shape {mask_2d.shape}"
     return mask_2d[:, :, None]
 
@@ -111,11 +112,6 @@ def smoothstep_arr(x):
 def lerp_color(c1, c2, t):
     t = max(0.0, min(1.0, t))
     return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
-
-
-def hash_f(n):
-    x = math.sin(n * 127.1 + 311.7) * 43758.5453123
-    return (x - math.floor(x)) * 2.0 - 1.0
 
 
 def draw_pixel_text(draw, x, y, text, color, scale=1, letter_gap=2, align="left"):
@@ -156,15 +152,9 @@ def apply_shake(arr, dx, dy):
 # =============================================================================
 
 def fetch_github_contributions(username, num_weeks=31):
-    """
-    Returns dict:
-      grid: list of num_weeks columns, each 7 dicts {date, count, level}
-      total_commits, peak_count, peak_date, streak_days, peak_col, peak_row
-    """
     days = []
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
 
-    # 1. GitHub GraphQL API (if token present, e.g. GitHub Actions)
     if token:
         try:
             query = """
@@ -205,7 +195,6 @@ def fetch_github_contributions(username, num_weeks=31):
         except Exception as exc:
             print(f"GraphQL fetch skipped ({exc}); trying public GitHub calendar...")
 
-    # 2. Public GitHub contributions calendar HTML (zero external libraries!)
     if not days:
         try:
             req = urllib.request.Request(
@@ -238,7 +227,6 @@ def fetch_github_contributions(username, num_weeks=31):
         except Exception as exc:
             print(f"Public GitHub scrape unavailable ({exc}); using offline fallback matrix.")
 
-    # 3. Deterministic offline fallback if no network
     if len(days) < num_weeks * 7:
         today = datetime.date.today()
         total_days = num_weeks * 7
@@ -258,7 +246,6 @@ def fetch_github_contributions(username, num_weeks=31):
             lvl = 0 if cnt == 0 else (1 if cnt <= 2 else (2 if cnt <= 5 else (3 if cnt <= 11 else 4)))
             days.append({"date": dt.isoformat(), "count": cnt, "level": lvl})
 
-    # Compute full-year stats cleanly
     total_commits = sum(d["count"] for d in days)
     peak_day_all = max(days, key=lambda d: d["count"])
     peak_count = peak_day_all["count"]
@@ -270,7 +257,6 @@ def fetch_github_contributions(username, num_weeks=31):
             max_s = max(max_s, cur_s)
         else:
             cur_s = 0
-    # Active tail streak (allowing today to still be 0 if yesterday was active)
     tail_s = 0
     idx_tail = len(days) - 1
     if idx_tail >= 0 and days[idx_tail]["count"] == 0:
@@ -280,10 +266,8 @@ def fetch_github_contributions(username, num_weeks=31):
         idx_tail -= 1
     streak_days = tail_s if tail_s > 0 else max_s
 
-    # Group into exact Sunday..Saturday columns
     day_map = {d["date"]: d for d in days}
     last_dt = datetime.date.fromisoformat(days[-1]["date"])
-    # Align end of last week to Saturday (weekday: Mon=0..Sun=6 -> Sun=0..Sat=6 via (wd+1)%7)
     last_dow = (last_dt.weekday() + 1) % 7
     grid_end = last_dt + datetime.timedelta(days=(6 - last_dow))
     grid_start = grid_end - datetime.timedelta(days=num_weeks * 7 - 1)
@@ -300,8 +284,6 @@ def fetch_github_contributions(username, num_weeks=31):
         return cols
 
     grid = build_window(grid_start)
-
-    # Find highest peak day inside visible window (if visible window is empty, shift to include yearly peak!)
     best_c, best_r, best_cnt = num_weeks - 6, 3, -1
     for c in range(num_weeks):
         for r in range(7):
@@ -340,28 +322,21 @@ def fetch_github_contributions(username, num_weeks=31):
 
 
 # =============================================================================
-# SMART 3-POSE SNIPER LOADER (White/Dark/Transparent BG + Beam Trim + Alignment)
+# SMART 3-POSE SNIPER LOADER + PER-POSE MUZZLE / FLASH CORE AUTO-DETECTION
 # =============================================================================
 
 def remove_sprite_background(arr_rgba):
-    """
-    Cleanly removes solid white, solid dark, or already-transparent backgrounds,
-    clears enclosed white pockets (legs/trigger) WITHOUT touching warm muzzle flash,
-    wipes corner watermarks, and de-fringes edge pixels for pure obsidian compositing.
-    """
     arr = arr_rgba.copy()
     h, w = arr.shape[:2]
     corners_a = [arr[3, 3, 3], arr[3, -4, 3], arr[-4, 3, 3], arr[-4, -4, 3]]
 
-    # Case A: Already transparent PNG
     if np.median(corners_a) < 40:
         is_bg = arr[:, :, 3] < 24
         return arr, is_bg, False
 
     corners_rgb = np.array([arr[3, 3, :3], arr[3, -4, :3], arr[-4, 3, :3]], dtype=float)
     bg_rgb = np.median(corners_rgb, axis=0)
-    bg_lum = float(bg_rgb.mean())
-    is_light_bg = bg_lum > 180.0
+    is_light_bg = float(bg_rgb.mean()) > 180.0
 
     rgb = arr[:, :, :3].astype(float)
     sat = rgb.max(axis=2) - rgb.min(axis=2)
@@ -373,7 +348,6 @@ def remove_sprite_background(arr_rgba):
         dist = np.abs(rgb - bg_rgb).max(axis=2)
         bg_cand = (dist < 24.0) & (sat < 22.0) & (rgb.max(axis=2) < 52.0)
 
-    # Border flood-fill
     is_bg = np.zeros((h, w), dtype=bool)
     q = deque()
     for x in range(w):
@@ -393,7 +367,6 @@ def remove_sprite_background(arr_rgba):
                 is_bg[ny, nx] = True
                 q.append((ny, nx))
 
-    # Wipe isolated bottom-right watermark star if disconnected from main sprite
     y_wm, x_wm = int(h * 0.84), int(w * 0.84)
     wm_cand = (~is_bg) & (sat < 24.0)
     wm_cand[:y_wm, :] = False
@@ -401,8 +374,6 @@ def remove_sprite_background(arr_rgba):
     if wm_cand.any():
         is_bg[wm_cand] = True
 
-    # For white backgrounds: also remove enclosed pure-white gaps (between boots/arms/trigger)
-    # ONLY if their boundary neighbors are dark outlines, NOT warm orange/yellow muzzle flash!
     if is_light_bg:
         pure_white = (~is_bg) & (rgb.min(axis=2) > 243.0) & (sat < 8.0)
         visited = np.zeros((h, w), dtype=bool)
@@ -425,21 +396,17 @@ def remove_sprite_background(arr_rgba):
                         elif not pure_white[ny, nx] and not is_bg[ny, nx]:
                             border_r.append(rgb[ny, nx, 0])
                             border_lum.append(lum[ny, nx])
-            # Enclosed white cavity surrounded by dark coat/armor outlines -> transparent!
             if border_lum and (np.mean(border_lum) < 150.0) and (np.mean(border_r) < 175.0):
                 for py, px in comp:
                     is_bg[py, px] = True
 
     alpha = np.where(is_bg, 0, 255).astype(np.uint8)
-
-    # Anti-white-halo de-fringe: darken 1-2px bright desaturated border ring touching white BG!
     if is_light_bg:
         bg_dil = np.array(
             Image.fromarray(np.where(is_bg, 255, 0).astype(np.uint8), mode="L").filter(ImageFilter.MaxFilter(5)),
             dtype=np.uint8,
         ) > 0
         fringe = (~is_bg) & bg_dil & (lum > 165.0) & (sat < 38.0)
-        # Keep bright warm fire/muzzle intact; only strip pale neutral white fringe
         arr[:, :, :3][fringe] = (arr[:, :, :3][fringe].astype(float) * 0.22).astype(np.uint8)
         alpha[fringe & (lum > 205.0)] = 0
 
@@ -452,10 +419,6 @@ def remove_sprite_background(arr_rgba):
 
 
 def trim_fire_beam_tail(arr_rgba):
-    """
-    If sniper_fire.png includes a thin baked horizontal beam stretching to the far-right edge,
-    cleanly fade/trim only that thin ribbon after the muzzle flash so Python aims dynamically at Peak Day!
-    """
     out = arr_rgba.copy()
     h, w = out.shape[:2]
     opaque = out[:, :, 3] > 35
@@ -463,15 +426,13 @@ def trim_fire_beam_tail(arr_rgba):
         return out
 
     col_counts = opaque.sum(axis=0)
-    # Check if the rightmost 4% of columns have a thin horizontal ribbon (< 8% of image height)
     right_strip = col_counts[int(w * 0.94) :]
     if right_strip.max() > 0 and np.median(right_strip[right_strip > 0]) < h * 0.08:
-        # Walk left from right edge while column height stays thin (beam tail, before wide muzzle flash burst)
         cut_x = w - 1
         while cut_x > int(w * 0.65) and col_counts[cut_x] < h * 0.11:
             cut_x -= 1
         if cut_x < w - 20:
-            fade_w = 24
+            fade_w = 22
             x_start = max(int(w * 0.68), cut_x)
             x_end = min(w, x_start + fade_w)
             ramp = np.linspace(1.0, 0.0, max(1, x_end - x_start))[None, :]
@@ -481,14 +442,74 @@ def trim_fire_beam_tail(arr_rgba):
     return out
 
 
+def detect_pose_muzzles(aligned):
+    """
+    Auto-detects exact stage-space anchor points for all 3 poses:
+      - aim: rightmost solid barrel tip (for targeting laser)
+      - fire: intensity-weighted white-hot core inside sniper_fire.png's baked muzzle flash
+      - cooldown: rightmost solid steel barrel tip of the lowered rifle in sniper_cooldown.png
+    """
+    # 1. AIM muzzle tip
+    aim_arr = np.array(aligned["aim"]["pil"], dtype=np.uint8)
+    ah, aw = aim_arr.shape[:2]
+    ys_m, xs_m = np.where(aim_arr[:, max(0, aw - 12) :, 3] > 100)
+    if len(xs_m) > 0:
+        mx_a = max(0, aw - 12) + float(np.percentile(xs_m, 95))
+        my_a = float(np.median(ys_m))
+    else:
+        mx_a, my_a = aw - 2.0, ah * 0.34
+    muzzle_aim = (aligned["aim"]["px"] + mx_a, aligned["aim"]["py"] + my_a)
+
+    # 2. FIRE native muzzle flash white-hot core (eliminates dark gap & double-flash seam!)
+    fire_arr = np.array(aligned["fire"]["pil"], dtype=np.uint8)
+    fh, fw = fire_arr.shape[:2]
+    fr = fire_arr[:, :, 0].astype(float)
+    fg = fire_arr[:, :, 1].astype(float)
+    fb = fire_arr[:, :, 2].astype(float)
+    fa = fire_arr[:, :, 3]
+
+    flash_roi = np.zeros((fh, fw), dtype=bool)
+    flash_roi[:, int(fw * 0.62) :] = True
+    hot_core = flash_roi & (fa > 160) & (fr > 215) & (fg > 145) & ((fr + fg + fb) > 460.0)
+    if hot_core.sum() < 12:
+        hot_core = flash_roi & (fa > 120) & (fr > 195) & (fg > 110)
+
+    if hot_core.sum() >= 6:
+        fys, fxs = np.where(hot_core)
+        # Weight toward brightest white-hot center so beam emerges straight from the core
+        w_hot = (fr[fys, fxs] + fg[fys, fxs] + 1.4 * fb[fys, fxs]) ** 2
+        fx_local = float(np.average(fxs, weights=w_hot))
+        fy_local = float(np.average(fys, weights=w_hot))
+    else:
+        fx_local, fy_local = fw * 0.86, fh * 0.34
+    muzzle_fire = (aligned["fire"]["px"] + fx_local, aligned["fire"]["py"] + fy_local)
+
+    # 3. COOLDOWN lowered barrel tip (fixes detached floating smoke!)
+    cool_arr = np.array(aligned["cooldown"]["pil"], dtype=np.uint8)
+    ch, cw = cool_arr.shape[:2]
+    band_y0, band_y1 = int(ch * 0.22), int(ch * 0.86)
+    c_solid = cool_arr[band_y0:band_y1, :, 3] > 170
+    cys, cxs = np.where(c_solid)
+    if len(cxs) > 10:
+        max_cx = int(np.percentile(cxs, 99.6))
+        tip_sel = cxs >= max(0, max_cx - 8)
+        cx_local = float(np.percentile(cxs[tip_sel], 88))
+        cy_local = float(band_y0 + np.median(cys[tip_sel]))
+    else:
+        cx_local, cy_local = cw - 4.0, ch * 0.56
+    muzzle_cooldown = (aligned["cooldown"]["px"] + cx_local, aligned["cooldown"]["py"] + cy_local)
+
+    print(
+        f"Tracked muzzles -> aim=({muzzle_aim[0]:.1f},{muzzle_aim[1]:.1f}), "
+        f"fire_core=({muzzle_fire[0]:.1f},{muzzle_fire[1]:.1f}), "
+        f"cooldown_tip=({muzzle_cooldown[0]:.1f},{muzzle_cooldown[1]:.1f})"
+    )
+    return {"aim": muzzle_aim, "fire": muzzle_fire, "cooldown": muzzle_cooldown}
+
+
 def load_and_align_sniper_poses():
-    """
-    Loads sniper_aim.png, sniper_fire.png, and sniper_cooldown.png, normalizes their body height
-    (ignoring floating smoke/shells/muzzle flash), bolts their kneeling base to identical screen
-    coordinates, and auto-detects the rifle muzzle tip & glowing red nodes for live animation!
-    """
     paths = {"aim": AIM_PATH, "fire": FIRE_PATH, "cooldown": COOLDOWN_PATH}
-    for key, p in paths.items():
+    for _, p in paths.items():
         if not os.path.exists(p):
             sys.exit(
                 f"Error: '{p}' not found in {os.getcwd()}.\n"
@@ -502,10 +523,7 @@ def load_and_align_sniper_poses():
         if key == "fire":
             clean = trim_fire_beam_tail(clean)
 
-        # Measure solid kneeling body metrics (ignore thin wisps of smoke or far-right muzzle flash)
         a_mask = clean[:, :, 3] > 90
-        rgb = clean[:, :, :3].astype(float)
-        # Smoke / light muzzle sparks are bright/low-density; solid character pixels have strong row width
         row_w = a_mask.sum(axis=1)
         max_rw = max(1, int(row_w.max()))
         solid_rows = np.where(row_w >= max(10, int(max_rw * 0.14)))[0]
@@ -516,13 +534,11 @@ def load_and_align_sniper_poses():
             y_top, y_bot = int(solid_rows.min()), int(solid_rows.max())
         body_h = max(40, y_bot - y_top + 1)
 
-        # Horizontal kneeling anchor: median X of lower 42% of solid body (knees + boots don't shift!)
         y_low_start = y_top + int(body_h * 0.56)
         low_mask = a_mask[y_low_start : y_bot + 1, :]
         _, low_xs = np.where(low_mask)
         base_cx = float(np.median(low_xs)) if len(low_xs) > 20 else clean.shape[1] * 0.42
 
-        # Crop tightly to all non-zero alpha (keep smoke/muzzle flash intact for rendering!)
         ys_a, xs_a = np.where(clean[:, :, 3] > 10)
         cy0, cy1 = max(0, int(ys_a.min()) - 2), min(clean.shape[0], int(ys_a.max()) + 3)
         cx0, cx1 = max(0, int(xs_a.min()) - 2), min(clean.shape[1], int(xs_a.max()) + 3)
@@ -535,18 +551,15 @@ def load_and_align_sniper_poses():
             "base_cx_rel": (base_cx - cx0),
         }
 
-    # Choose uniform scale so sniper body fits cleanly at ~204px height AND aim muzzle sits cleanly left of heatmap (x<=304)
     target_body_h = 204.0
-    floor_y = H - 18  # y = 262
-    anchor_x = 126.0  # kneeling base center X
+    floor_y = H - 18
+    anchor_x = 126.0
 
-    # Pre-check aim pose right extent so rifle barrel tip doesn't collide with matrix box at x=312
     aim_info = processed["aim"]
     aim_scale = target_body_h / aim_info["body_h"]
     aim_crop = aim_info["crop"]
     aim_right_stage = anchor_x + (aim_crop.shape[1] - aim_info["base_cx_rel"]) * aim_scale
     if aim_right_stage > 304.0:
-        # Gently pull left first, then scale slightly if needed
         shift_left = min(20.0, aim_right_stage - 300.0)
         anchor_x -= shift_left
         aim_right_stage -= shift_left
@@ -562,7 +575,6 @@ def load_and_align_sniper_poses():
         nh = max(1, int(round(crop_pil.height * scale)))
         res = crop_pil.resize((nw, nh), Image.Resampling.LANCZOS)
 
-        # Crisp micro-pixel sharpening on RGB channels only (preserves 5x5 grid & armor detail!)
         r_c, g_c, b_c, a_c = res.split()
         rgb_sharp = Image.merge("RGB", (r_c, g_c, b_c)).filter(
             ImageFilter.UnsharpMask(radius=0.75, percent=52, threshold=2)
@@ -572,12 +584,10 @@ def load_and_align_sniper_poses():
 
         px = int(round(anchor_x - info["base_cx_rel"] * scale))
         py = int(round(floor_y - info["y_bot_rel"] * scale))
-        # Clamp left edge inside inner HUD border
         if key == "aim" and px < 16:
             px = 16
 
         arr_res = np.array(res, dtype=np.uint8)
-        # Isolate glowing crimson/orange weapon/visor nodes for living pulsing light!
         rr = arr_res[:, :, 0].astype(float)
         gg = arr_res[:, :, 1].astype(float)
         bb = arr_res[:, :, 2].astype(float)
@@ -596,30 +606,14 @@ def load_and_align_sniper_poses():
             "py": py,
         }
 
-    # Auto-detect exact rifle muzzle tip from sniper_aim.png (rightmost solid barrel pixels!)
-    aim_arr = np.array(aligned["aim"]["pil"], dtype=np.uint8)
-    ah, aw = aim_arr.shape[:2]
-    barrel_band = (aim_arr[:, :, 3] > 100)
-    # Search rightmost 8% of aim sprite
-    ys_m, xs_m = np.where(barrel_band[:, max(0, aw - 12) :])
-    if len(xs_m) > 0:
-        mx_local = max(0, aw - 12) + float(np.percentile(xs_m, 95))
-        my_local = float(np.median(ys_m))
-    else:
-        mx_local, my_local = aw - 2.0, ah * 0.34
-
-    muzzle_stage = (
-        aligned["aim"]["px"] + mx_local,
-        aligned["aim"]["py"] + my_local,
-    )
+    muzzles = detect_pose_muzzles(aligned)
     print(
         f"Aligned 3 sniper poses (body_h={target_body_h:.0f}px): "
         f"aim={aligned['aim']['pil'].size}@({aligned['aim']['px']},{aligned['aim']['py']}), "
         f"fire={aligned['fire']['pil'].size}@({aligned['fire']['px']},{aligned['fire']['py']}), "
-        f"cooldown={aligned['cooldown']['pil'].size}@({aligned['cooldown']['px']},{aligned['cooldown']['py']}) | "
-        f"muzzle=({muzzle_stage[0]:.1f},{muzzle_stage[1]:.1f})"
+        f"cooldown={aligned['cooldown']['pil'].size}@({aligned['cooldown']['px']},{aligned['cooldown']['py']})"
     )
-    return aligned, muzzle_stage
+    return aligned, muzzles
 
 
 def render_sniper_sprite(pose_info, glow_boost=0.0):
@@ -635,11 +629,10 @@ def render_sniper_sprite(pose_info, glow_boost=0.0):
 
 
 # =============================================================================
-# HUD BASE FRAME, CRIMSON BEAM, TARGET RETICLE & IMPACT SHOCKWAVE
+# HUD BASE FRAME, CRIMSON BEAM, TARGET RETICLE, SHOCKWAVE & RGBA BARREL SMOKE
 # =============================================================================
 
 def build_base_hud():
-    """Unified chamfered Magma Wasteland HUD matching header_unified.gif framing."""
     y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
     top = np.array(BG_TOP, dtype=float)
     bot = np.array(BG_BOT, dtype=float)
@@ -653,7 +646,6 @@ def build_base_hud():
     for gy in range(0, H, 20):
         draw.line([(0, gy), (W, gy)], fill=GRID_LINE)
 
-    # Outer double chamfered HUD border (identical dimensions to header_unified.gif!)
     draw.rounded_rectangle([6, 6, W - 7, H - 7], radius=8, outline=BORDER_DIM, width=2)
     draw.rounded_rectangle([12, 12, W - 13, H - 13], radius=6, fill=PANEL_BG, outline=BORDER_EMBER, width=2)
 
@@ -662,16 +654,13 @@ def build_base_hud():
     for gy in range(20, H - 16, 20):
         draw.line([(16, gy), (W - 16, gy)], fill=(17, 10, 12))
 
-    # Corner tactical brackets
     for cx, cy, dx, dy in [(20, 20, 12, 12), (W - 21, 20, -12, 12), (20, H - 21, 12, -12), (W - 21, H - 21, -12, -12)]:
         draw.line([(cx, cy), (cx + dx, cy)], fill=SOLAR_ORANGE, width=2)
         draw.line([(cx, cy), (cx, cy + dy)], fill=SOLAR_ORANGE, width=2)
 
-    # Top-left modern HUD subtitle rail (NO duplicate banner title!)
     draw.rectangle([26, 7, 256, 17], fill=(16, 9, 11), outline=BORDER_DIM, width=1)
     draw_pixel_text(draw, 42, 9, "CONTRIBUTION HUD // SECTOR-13", HUD_LABEL, scale=1, letter_gap=2, align="left")
 
-    # Bottom-left 4-swatch crimson ramp notches
     for i, col in enumerate((DEEP_CRIMSON, MAGMA_CRIMSON, SOLAR_ORANGE, GOLD_BRIGHT)):
         draw.rectangle([32 + i * 9, H - 15, 37 + i * 9, H - 11], fill=col)
 
@@ -691,7 +680,6 @@ def draw_laser_additive(frame_rgb, p0, p1, intensity=1.0, locked=False, t_global
     do.line([(x0, y0), (x1, y1)], fill=int(215 * intensity), width=3)
     dc.line([(x0, y0), (x1, y1)], fill=int(248 * intensity), width=1)
 
-    # Subtle traveling pulse bead along the targeting laser
     u_bead = (t_global * 2.4) % 1.0
     bx = x0 + (x1 - x0) * u_bead
     by = y0 + (y1 - y0) * u_bead
@@ -731,7 +719,6 @@ def draw_target_reticle_additive(frame_rgb, cx, cy, prog, locked=False, t_global
             dm.line([(x0, y0), (x0, y0 - sy * arm)], fill=val_m, width=2)
             dc.rectangle([x0 - 1, y0 - 1, x0 + 1, y0 + 1], fill=val_c)
 
-    # Outer tactical ticks
     dm.line([(cx - rad - 7, cy), (cx - rad + 2, cy)], fill=val_m, width=1)
     dm.line([(cx + rad - 2, cy), (cx + rad + 7, cy)], fill=val_m, width=1)
     dm.line([(cx, cy - rad - 7), (cx, cy - rad + 2)], fill=val_m, width=1)
@@ -750,7 +737,10 @@ def draw_target_reticle_additive(frame_rgb, cx, cy, prog, locked=False, t_global
 
 
 def draw_sniper_beam_additive(frame_rgb, p0, p1, prog):
-    """High-energy tapered full-crimson -> molten gold -> white-hot railgun shot with pixel shards."""
+    """
+    Seamless full-crimson -> molten gold -> white-hot railgun shot anchored straight inside
+    sniper_fire.png's native flash core (zero dark gap, zero detached double-flash circle!).
+    """
     if not (0.0 <= prog <= 1.0):
         return frame_rgb
     fade = 1.0 if prog < 0.30 else max(0.0, (1.0 - (prog - 0.30) / 0.70) ** 1.25)
@@ -763,8 +753,7 @@ def draw_sniper_beam_additive(frame_rgb, p0, p1, prog):
     blen = max(1.0, math.hypot(dx, dy))
     nx, ny = -dy / blen, dx / blen
 
-    # Beam zips instantaneously to target in first 2 frames then dissipates with shards
-    head = min(1.0, smoothstep(min(1.0, prog / 0.18)))
+    head = min(1.0, smoothstep(min(1.0, prog / 0.16)))
     ex = x0 + dx * head
     ey = y0 + dy * head
 
@@ -782,14 +771,13 @@ def draw_sniper_beam_additive(frame_rgb, p0, p1, prog):
     dgd.line([(x0, y0), (ex, ey)], fill=int(250 * fade), width=w_gd)
     dht.line([(x0, y0), (ex, ey)], fill=int(255 * fade), width=w_ht)
 
-    # Muzzle flash starburst
-    mf_r = int(18 * fade)
-    if mf_r > 2:
-        dcr.ellipse([x0 - mf_r, y0 - mf_r, x0 + mf_r, y0 + mf_r], fill=int(235 * fade))
-        dgd.ellipse([x0 - mf_r // 2, y0 - mf_r // 2, x0 + mf_r // 2, y0 + mf_r // 2], fill=int(250 * fade))
-        dht.ellipse([x0 - max(2, mf_r // 4), y0 - max(2, mf_r // 4), x0 + max(2, mf_r // 4), y0 + max(2, mf_r // 4)], fill=255)
+    # Tight horizontal origin flare blending invisibly inside sniper_fire.png's baked flash
+    rx_f, ry_f = int(10 * fade), int(5 * fade)
+    if rx_f > 2 and ry_f > 1:
+        dgd.ellipse([x0 - rx_f, y0 - ry_f, x0 + rx_f + 4, y0 + ry_f], fill=int(240 * fade))
+        dht.ellipse([x0 - max(2, rx_f // 2), y0 - max(1, ry_f // 2), x0 + max(3, rx_f // 2) + 2, y0 + max(1, ry_f // 2)], fill=255)
 
-    # Impact flash & flying square crimson/gold pixel shards at Peak Day cell
+    # Impact flash & flying square pixel shards at Peak Day cell
     if head > 0.92:
         imp_r = int(22 * fade)
         dcr.ellipse([x1 - imp_r, y1 - imp_r, x1 + imp_r, y1 + imp_r], fill=int(240 * fade))
@@ -807,7 +795,6 @@ def draw_sniper_beam_additive(frame_rgb, p0, p1, prog):
                 if k % 3 == 0:
                     dht.rectangle([sx, sy, sx + 1, sy + 1], fill=int(240 * fade))
 
-    # Detached square pixel sparks peeling off beam wake
     for s in range(14):
         u_s = (s + 0.5) / 14.0
         if u_s <= head:
@@ -843,27 +830,42 @@ def draw_shockwave_ring_additive(frame_rgb, cx, cy, prog):
     return np.clip(arr, 0, 255).astype(np.uint8)
 
 
-def draw_barrel_smoke(draw, mx, my, t_global, intensity=1.0):
-    """Crisp pixel-stepped rising heat smoke wisps venting off the rifle barrel during COOLDOWN & ACTIVE."""
+def overlay_barrel_smoke_rgba(frame_rgb, mx, my, t_global, intensity=1.0):
+    """
+    Alpha-composited pixel-stepped heat smoke curling directly off the active pose's exact muzzle tip
+    (zero dark lerping squares over borders or grid lines).
+    """
     if intensity <= 0.05:
-        return
-    for i in range(9):
-        u = (t_global * 0.85 + i * 0.115) % 1.0
-        sy = my - 4.0 - u * 54.0
-        sx = mx - 6.0 + math.sin(u * 5.5 + i * 1.7 + t_global * 2.2) * (5.0 + u * 8.0) + u * 10.0
+        return frame_rgb
+    smoke = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(smoke)
+
+    for i in range(11):
+        u = (t_global * 0.82 + i * 0.095) % 1.0
+        sy = (my - 1.0) - u * 52.0
+        sx = mx + math.sin(u * 5.2 + i * 1.6 + t_global * 2.1) * (3.5 + u * 7.5) + u * 8.0
         fade = math.sin(u * math.pi) * intensity
-        if fade > 0.12 and 20 < sy < H - 20 and 20 < sx < W - 20:
-            sz = 3 if u < 0.45 else 4
-            col = lerp_color(PANEL_BG, (132, 86, 78) if i % 3 else (196, 98, 56), fade * 0.72)
+        if fade > 0.10 and 18 < sy < H - 18 and 18 < sx < W - 18:
+            sz = 2 if u < 0.22 else (3 if u < 0.62 else 4)
+            if u < 0.28:
+                rgb_s = (224, 118, 62)
+            elif u < 0.64:
+                rgb_s = (148, 96, 88)
+            else:
+                rgb_s = (102, 74, 76)
+            alpha_s = int(min(215, 195 * fade))
             px, py = int(sx // 2) * 2, int(sy // 2) * 2
-            draw.rectangle([px, py, px + sz - 1, py + sz - 1], fill=col)
+            sd.rectangle([px, py, px + sz - 1, py + sz - 1], fill=(*rgb_s, alpha_s))
+
+    base_rgba = Image.fromarray(frame_rgb, mode="RGB").convert("RGBA")
+    return np.array(Image.alpha_composite(base_rgba, smoke).convert("RGB"), dtype=np.uint8)
 
 
 def make_palette_anchor(width):
     ramps = [
-        [(10, 8, 10), (24, 12, 16), (62, 14, 18), (112, 18, 24), (178, 28, 30), (226, 44, 34), (255, 102, 28), (255, 188, 58), (255, 228, 128), (255, 248, 224)],
-        [(34, 36, 42), (62, 66, 76), (98, 104, 118), (142, 150, 166), (188, 196, 212)],
-        [(92, 62, 34), (154, 106, 48), (208, 158, 72), (246, 206, 112), (255, 234, 168)],
+        [(10, 8, 10), (24, 12, 16), (34, 15, 21), (56, 23, 30), (88, 26, 32), (112, 18, 24), (178, 28, 30), (226, 44, 34), (255, 102, 28), (255, 188, 58), (255, 228, 128), (255, 248, 224)],
+        [(34, 36, 42), (62, 66, 76), (98, 104, 118), (126, 86, 82), (142, 150, 166), (188, 196, 212)],
+        [(92, 62, 34), (154, 106, 48), (184, 54, 42), (208, 158, 72), (246, 206, 112), (255, 234, 168)],
     ]
     strip = np.zeros((30, width, 3), dtype=np.uint8)
     for r_i, ramp in enumerate(ramps):
@@ -878,14 +880,13 @@ def make_palette_anchor(width):
 
 def main():
     contrib = fetch_github_contributions(GITHUB_USER, num_weeks=31)
-    poses, muzzle_aim = load_and_align_sniper_poses()
+    poses, muzzles = load_and_align_sniper_poses()
     base_hud = build_base_hud()
 
     grid = contrib["grid"]
     num_weeks = contrib["num_weeks"]
     peak_c, peak_r = contrib["peak_col"], contrib["peak_row"]
 
-    # Contribution matrix geometry (31 weeks x 7 days of crisp 12x12 rounded glowing LED tiles)
     box_x0, box_y0, box_x1, box_y1 = 312, 34, 780, 218
     gx0, gy0 = 336, 72
     cell_sz, cell_gap = 12, 2
@@ -899,7 +900,6 @@ def main():
 
     peak_x, peak_y = cell_center(peak_c, peak_r)
 
-    # Precompute month labels along top of visible 31-week grid
     month_names = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
     month_ticks = []
     last_m = None
@@ -913,7 +913,6 @@ def main():
                 last_x = mx_pos
             last_m = dt.month
 
-    # Precompute 5x5 tactical tile scatter fields for DEPLOYING & STANDBY dissolve
     yy, xx = np.mgrid[0:H, 0:W]
     tx_grid = (xx // TILE) * TILE + TILE // 2
     ty_grid = (yy // TILE) * TILE + TILE // 2
@@ -921,24 +920,21 @@ def main():
     tile_noise_s = rng.random((H // TILE, W // TILE))
     tile_noise = np.repeat(np.repeat(tile_noise_s, TILE, axis=0), TILE, axis=1)
 
-    # Deploy wave sweeps diagonally left-to-right across sniper sprite
     sniper_deploy_field = (tx_grid / 315.0) * 0.52 + ((H - ty_grid) / H) * 0.16 + tile_noise * 0.32
     dissolve_field = (tx_grid / W) * 0.44 + ((H - ty_grid) / H) * 0.24 + tile_noise * 0.32
 
-    # Two-layer rising wasteland ashes:
-    #   Layer 1 (background): 38 subtle charcoal-crimson ash flecks drifting diagonally upward across HUD
-    #   Layer 2 (foreground embers): 22 brighter crimson/solar/gold square embers rising off active nodes & barrel
+    # Upgraded Layer 1: 64 clearly visible rising wasteland ashes (drawn AFTER empty matrix base!)
     bg_ashes = [
         (
             float(rng.uniform(18, W - 18)),
             float(rng.uniform(22, H - 18)),
-            float(rng.uniform(10.0, 24.0)),
-            float(rng.uniform(4.0, 12.0)),
+            float(rng.uniform(12.0, 28.0)),
+            float(rng.uniform(4.5, 13.5)),
             float(rng.uniform(0.0, 6.28)),
             int(rng.integers(2, 4)),
-            i % 3 == 0,
+            i % 3,  # 0=bright crimson ash, 1=warm ember rust, 2=smoky slate ash
         )
-        for i in range(38)
+        for i in range(64)
     ]
     hot_embers = [
         (
@@ -949,34 +945,27 @@ def main():
             int(rng.integers(2, 4)),
             i % 4 == 0,
         )
-        for i in range(22)
+        for i in range(26)
     ]
-
-    # Precompute active cell list for sweeping laser targets during AIMING
-    active_cells = [
-        (c, r) for c in range(num_weeks) for r in range(7) if grid[c][r]["count"] > 0
-    ]
-    if not active_cells:
-        active_cells = [(peak_c, peak_r)]
 
     def compose_frame(
         status_label="BOOTING",
-        scan_prog=0.0,          # 0..1 diagonal sweep revealing matrix cells & subpanel
-        ignite_rad=-1.0,        # >=0 radial shockwave distance from Peak Day igniting heatmap
-        heatmap_lit=0.0,        # 0..1 global heat intensity multiplier
-        pose_key=None,          # "aim" | "fire" | "cooldown" | None
-        pose_deploy=1.0,        # 0..1 5x5 pixel-scatter materialization of sniper
+        scan_prog=0.0,
+        ignite_rad=-1.0,
+        heatmap_lit=0.0,
+        pose_key=None,
+        pose_deploy=1.0,
         pose_dx=0.0,
         pose_dy=0.0,
         glow_boost=0.0,
-        laser_target=None,      # (x, y)
+        laser_target=None,
         laser_locked=False,
         reticle_prog=0.0,
         beam_prog=-1.0,
         shock_prog=-1.0,
         smoke_lvl=0.0,
-        stats_prog=0.0,         # 0..1 count-up reveal of COMMITS / PEAK / STREAK
-        shimmer_u=-1.0,         # 0..1.3 diagonal shimmer wave over lit crimson tiles
+        stats_prog=0.0,
+        shimmer_u=-1.0,
         coord_text=None,
         t_global=0.0,
         show_hot_embers=False,
@@ -984,15 +973,117 @@ def main():
         pil = Image.fromarray(base_hud.copy(), mode="RGB")
         draw = ImageDraw.Draw(pil)
 
-        # 1. Background Layer 1: Subtle rising wasteland ash flecks behind matrix & sniper
-        for ax0, ay0, v_up, v_dx, ph, sz, is_crim in bg_ashes:
-            ay = 20 + ((ay0 - t_global * v_up) % (H - 40))
-            ax = 18 + ((ax0 + t_global * v_dx + math.sin(t_global * 1.4 + ph) * 6.0) % (W - 36))
-            flick = 0.55 + 0.45 * math.sin(t_global * 3.2 + ph)
-            col = lerp_color(PANEL_BG, (148, 36, 30) if is_crim else (76, 46, 48), flick * 0.65)
-            draw.rectangle([int(ax), int(ay), int(ax) + sz - 1, int(ay) + sz - 1], fill=col)
+        panel_a = smoothstep(min(1.0, scan_prog * 2.2))
 
-        # 2. Top-right live status rail pill + top-left blinking status pip
+        # 1. Matrix sub-panel backdrop + unlit LED cells (drawn BEFORE bg_ashes so ashes float across MAY-NOV!)
+        if panel_a > 0.05:
+            p_bg = lerp_color(PANEL_BG, (14, 8, 11), panel_a)
+            p_bd = lerp_color(PANEL_BG, BORDER_DIM, panel_a)
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=4, fill=p_bg, outline=p_bd, width=1)
+            draw.line([(box_x0 + 8, box_y0 + 18), (box_x1 - 8, box_y0 + 18)], fill=lerp_color(PANEL_BG, (48, 19, 22), panel_a))
+
+        radar_col = (t_global * 4.2) % (num_weeks + 6)
+        peak_row_pulse = 0.5 + 0.5 * math.sin(t_global * 3.0)
+        lit_queue = []
+
+        for c in range(num_weeks):
+            for r in range(7):
+                cell = grid[c][r]
+                cx, cy = cell_center(c, r)
+                x0, y0 = gx0 + c * cell_step, gy0 + r * cell_step
+                x1, y1 = x0 + cell_sz - 1, y0 + cell_sz - 1
+
+                diag_u = (c / max(1, num_weeks - 1)) * 0.72 + (r / 6.0) * 0.28
+                cell_vis = smoothstep((scan_prog * 1.32 - diag_u) / 0.22)
+                if cell_vis <= 0.02:
+                    continue
+
+                scan_flash = math.exp(-(((scan_prog * 1.32 - diag_u) / 0.075) ** 2)) if scan_prog < 0.99 else 0.0
+                dist_peak = math.hypot(cx - peak_x, cy - peak_y)
+                is_peak = (c == peak_c and r == peak_r and cell["count"] > 0)
+                if ignite_rad >= 0.0:
+                    cell_ign = smoothstep((ignite_rad - dist_peak + 18.0) / 36.0) * heatmap_lit
+                    wave_ring = math.exp(-(((dist_peak - ignite_rad) / 14.0) ** 2))
+                else:
+                    cell_ign = 0.0
+                    wave_ring = 0.0
+
+                # Pass 1: Draw unlit/ambient cell with crisp 1px rim outline & stronger radar sweep!
+                base_col = HEAT_COLORS[0]
+                rim_col = CELL_RIM_EMPTY
+                if r == peak_r and scan_prog >= 0.95 and (laser_locked or heatmap_lit > 0.2):
+                    base_col = lerp_color(base_col, (56, 18, 26), 0.30 + 0.32 * peak_row_pulse)
+                    rim_col = lerp_color(rim_col, (98, 30, 34), 0.35 * peak_row_pulse)
+
+                if abs(c - radar_col) < 2.2 and scan_prog >= 0.95:
+                    r_t = 1.0 - abs(c - radar_col) / 2.2
+                    base_col = lerp_color(base_col, (88, 26, 32), r_t * 0.72)
+                    rim_col = lerp_color(rim_col, (152, 46, 44), r_t * 0.75)
+
+                if scan_flash > 0.05 and cell["count"] == 0:
+                    base_col = lerp_color(base_col, MAGMA_CRIMSON, scan_flash * 0.68)
+                if wave_ring > 0.08 and cell["count"] == 0:
+                    base_col = lerp_color(base_col, MAGMA_CRIMSON, wave_ring * 0.56)
+
+                base_vis = lerp_color(PANEL_BG, base_col, cell_vis)
+                rim_vis = lerp_color(PANEL_BG, rim_col, cell_vis)
+                draw.rounded_rectangle([x0, y0, x1, y1], radius=2, fill=base_vis, outline=rim_vis, width=1)
+
+                # Queue active commit cells to draw AFTER bg_ashes so they glow cleanly on top!
+                if cell["count"] > 0:
+                    lit_queue.append((c, r, x0, y0, x1, y1, cell, cell_vis, cell_ign, scan_flash, wave_ring, is_peak))
+
+        # 2. Layer 1: Bolder rising wasteland ashes (now clearly visible right across MAY-NOV & HUD!)
+        for ax0, ay0, v_up, v_dx, ph, sz, kind in bg_ashes:
+            ay = 20 + ((ay0 - t_global * v_up) % (H - 40))
+            ax = 18 + ((ax0 + t_global * v_dx + math.sin(t_global * 1.4 + ph) * 6.5) % (W - 36))
+            flick = 0.58 + 0.42 * math.sin(t_global * 3.4 + ph)
+            if kind == 0:
+                target_c = (184, 54, 42)
+            elif kind == 1:
+                target_c = (218, 92, 46)
+            else:
+                target_c = (116, 80, 78)
+            col = lerp_color(PANEL_BG, target_c, flick * 0.85)
+            w_a = sz if kind != 2 else max(2, sz - 1)
+            draw.rectangle([int(ax), int(ay), int(ax) + w_a - 1, int(ay) + sz - 1], fill=col)
+
+        # 3. Pass 2: Lit contribution LED tiles + bloom mask (above background ashes!)
+        bloom_m = Image.new("L", (W, H), 0)
+        bloom_d = ImageDraw.Draw(bloom_m)
+
+        for c, r, x0, y0, x1, y1, cell, cell_vis, cell_ign, scan_flash, wave_ring, is_peak in lit_queue:
+            lvl = 5 if is_peak else cell["level"]
+            lit_col = HEAT_COLORS[lvl]
+            pre_hint = 0.24 * cell_vis
+            mix_t = max(pre_hint, cell_ign)
+            col = lerp_color(HEAT_COLORS[0], lit_col, mix_t)
+
+            if shimmer_u >= 0.0 and cell_ign > 0.5:
+                band = (c / max(1, num_weeks - 1)) * 0.78 + (r / 6.0) * 0.22
+                sh = math.exp(-(((band - (shimmer_u - 0.10)) / 0.085) ** 2))
+                col = lerp_color(col, WHITE_HOT if is_peak else GOLD_BRIGHT, sh * 0.62)
+
+            if is_peak and cell_ign > 0.5:
+                pk_p = 0.5 + 0.5 * math.sin(t_global * 6.4)
+                col = lerp_color(GOLD_BRIGHT, WHITE_HOT, 0.58 + 0.42 * pk_p)
+
+            if scan_flash > 0.05:
+                col = lerp_color(col, SOLAR_ORANGE, scan_flash * 0.68)
+            if wave_ring > 0.08:
+                col = lerp_color(col, GOLD_BRIGHT, wave_ring * 0.52)
+
+            col = lerp_color(PANEL_BG, col, cell_vis)
+            draw.rounded_rectangle([x0, y0, x1, y1], radius=2, fill=col)
+            if cell_ign > 0.4 or scan_flash > 0.45:
+                hi_col = lerp_color(col, WHITE_HOT, 0.55 if is_peak else 0.28)
+                draw.rectangle([x0 + 2, y0 + 2, x0 + 3, y0 + 3], fill=hi_col)
+
+            if cell_ign > 0.45:
+                b_val = 235 if is_peak else (155 if lvl >= 4 else (110 if lvl == 3 else 65))
+                bloom_d.rectangle([x0, y0, x1, y1], fill=int(b_val * cell_ign))
+
+        # 4. Crisp HUD labels & status rails (drawn above ashes so text stays razor sharp!)
         top_pip = GOLD_BRIGHT if (laser_locked or status_label == "FIRING") else (
             SOLAR_ORANGE if math.sin(t_global * 5.6) > 0.0 else MAGMA_CRIMSON
         )
@@ -1004,14 +1095,7 @@ def main():
         )
         draw_pixel_text(draw, 766, 9, f"SYS: [{status_label}]", st_col, scale=1, letter_gap=2, align="right")
 
-        # 3. Contribution Matrix Sub-Panel
-        panel_a = smoothstep(min(1.0, scan_prog * 2.2))
         if panel_a > 0.05:
-            p_bg = lerp_color(PANEL_BG, (14, 8, 11), panel_a)
-            p_bd = lerp_color(PANEL_BG, BORDER_DIM, panel_a)
-            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=4, fill=p_bg, outline=p_bd, width=1)
-            # Sub-panel header line
-            draw.line([(box_x0 + 8, box_y0 + 18), (box_x1 - 8, box_y0 + 18)], fill=lerp_color(PANEL_BG, (44, 18, 20), panel_a))
             draw_pixel_text(
                 draw, box_x0 + 10, box_y0 + 6,
                 f"MATRIX // {num_weeks}W LIVE GRID",
@@ -1025,101 +1109,23 @@ def main():
                 hdr_c = lerp_color(PANEL_BG, (132, 74, 68), panel_a)
             draw_pixel_text(draw, box_x1 - 10, box_y0 + 6, hdr_r, hdr_c, scale=1, letter_gap=2, align="right")
 
-            # Month & weekday ticks
-            lbl_col = lerp_color(PANEL_BG, (124, 82, 78), panel_a)
+            lbl_col = lerp_color(PANEL_BG, (132, 88, 84), panel_a)
             for mx_pos, m_str in month_ticks:
                 draw_pixel_text(draw, mx_pos, 59, m_str, lbl_col, scale=1, letter_gap=1, align="left")
             for row_i, wd in ((1, "M"), (3, "W"), (5, "F")):
                 draw_pixel_text(draw, 322, gy0 + row_i * cell_step + 2, wd, lbl_col, scale=1, letter_gap=1, align="left")
 
-        # 4. Full-Crimson Rounded LED Heatmap Tiles + Bloom Mask
-        bloom_m = Image.new("L", (W, H), 0)
-        bloom_d = ImageDraw.Draw(bloom_m)
-
-        # Ambient subtle radar scan column ticking across unlit grid during ACTIVE/AIMING
-        radar_col = (t_global * 4.5) % (num_weeks + 6)
-
-        for c in range(num_weeks):
-            for r in range(7):
-                cell = grid[c][r]
-                cx, cy = cell_center(c, r)
-                x0, y0 = gx0 + c * cell_step, gy0 + r * cell_step
-                x1, y1 = x0 + cell_sz - 1, y0 + cell_sz - 1
-
-                # Diagonal scan wave reveal during BOOTING/SCANNING
-                diag_u = (c / max(1, num_weeks - 1)) * 0.72 + (r / 6.0) * 0.28
-                cell_vis = smoothstep((scan_prog * 1.32 - diag_u) / 0.22)
-                if cell_vis <= 0.02:
-                    continue
-
-                scan_flash = math.exp(-(((scan_prog * 1.32 - diag_u) / 0.075) ** 2)) if scan_prog < 0.99 else 0.0
-
-                # Determine whether this cell has been ignited by the Peak Day shockwave!
-                dist_peak = math.hypot(cx - peak_x, cy - peak_y)
-                is_peak = (c == peak_c and r == peak_r and cell["count"] > 0)
-                if ignite_rad >= 0.0:
-                    cell_ign = smoothstep((ignite_rad - dist_peak + 18.0) / 36.0) * heatmap_lit
-                    wave_ring = math.exp(-(((dist_peak - ignite_rad) / 14.0) ** 2))
-                else:
-                    cell_ign = 0.0
-                    wave_ring = 0.0
-
-                # Base obsidian-burgundy LED tile
-                base_col = HEAT_COLORS[0]
-                if abs(c - radar_col) < 1.3 and scan_prog >= 0.95:
-                    r_t = 1.0 - abs(c - radar_col) / 1.3
-                    base_col = lerp_color(base_col, (56, 20, 24), r_t * 0.55)
-
-                lvl = 5 if is_peak else cell["level"]
-                lit_col = HEAT_COLORS[lvl]
-
-                # Before ignition, give active cells a very subtle dark-crimson silhouette pulse so the grid feels readable
-                pre_hint = 0.16 * cell_vis if cell["count"] > 0 else 0.0
-                mix_t = max(pre_hint, cell_ign)
-                col = lerp_color(base_col, lit_col, mix_t)
-
-                # Living shimmer wave gliding across lit crimson cells during ACTIVE!
-                if shimmer_u >= 0.0 and cell["count"] > 0 and cell_ign > 0.5:
-                    band = (c / max(1, num_weeks - 1)) * 0.78 + (r / 6.0) * 0.22
-                    sh = math.exp(-(((band - (shimmer_u - 0.10)) / 0.085) ** 2))
-                    col = lerp_color(col, WHITE_HOT if is_peak else GOLD_BRIGHT, sh * 0.62)
-
-                # Peak Day breathing white-hot core pulse
-                if is_peak and cell_ign > 0.5:
-                    pk_p = 0.5 + 0.5 * math.sin(t_global * 6.4)
-                    col = lerp_color(GOLD_BRIGHT, WHITE_HOT, 0.58 + 0.42 * pk_p)
-
-                # Opening scan highlight or shockwave rim highlight
-                if scan_flash > 0.05:
-                    col = lerp_color(col, SOLAR_ORANGE if cell["count"] > 0 else MAGMA_CRIMSON, scan_flash * 0.68)
-                if wave_ring > 0.08:
-                    col = lerp_color(col, GOLD_BRIGHT if cell["count"] > 0 else MAGMA_CRIMSON, wave_ring * 0.52)
-
-                col = lerp_color(PANEL_BG, col, cell_vis)
-                # Crisp rounded LED square with subtle inner top-left specular pixel!
-                draw.rounded_rectangle([x0, y0, x1, y1], radius=2, fill=col)
-                if (cell["count"] > 0 and cell_ign > 0.4) or scan_flash > 0.45:
-                    hi_col = lerp_color(col, WHITE_HOT, 0.55 if is_peak else 0.28)
-                    draw.rectangle([x0 + 2, y0 + 2, x0 + 3, y0 + 3], fill=hi_col)
-
-                # Add soft additive bloom for hot lit crimson/gold/white-hot nodes
-                if cell["count"] > 0 and cell_ign > 0.45:
-                    b_val = 235 if is_peak else (155 if lvl >= 4 else (110 if lvl == 3 else 65))
-                    bloom_d.rectangle([x0, y0, x1, y1], fill=int(b_val * cell_ign))
-
-        # 5. Sub-panel footer: Full-crimson LED legend + live coordinate readout
-        if panel_a > 0.05:
             fy = 192
-            draw_pixel_text(draw, box_x0 + 10, fy + 1, "SCALE:", lerp_color(PANEL_BG, (138, 88, 82), panel_a), scale=1, letter_gap=2, align="left")
+            draw_pixel_text(draw, box_x0 + 10, fy + 1, "SCALE:", lerp_color(PANEL_BG, (144, 92, 86), panel_a), scale=1, letter_gap=2, align="left")
             for li in range(6):
                 lx = box_x0 + 62 + li * 13
                 lc = lerp_color(PANEL_BG, HEAT_COLORS[li], panel_a)
-                draw.rounded_rectangle([lx, fy, lx + 9, fy + 9], radius=2, fill=lc)
+                draw.rounded_rectangle([lx, fy, lx + 9, fy + 9], radius=2, fill=lc, outline=lerp_color(PANEL_BG, CELL_RIM_EMPTY, panel_a) if li == 0 else None)
             if coord_text:
                 c_col = GOLD_BRIGHT if laser_locked else (TEXT_MUTED if heatmap_lit > 0.3 else SOLAR_ORANGE)
                 draw_pixel_text(draw, box_x1 - 10, fy + 1, coord_text, lerp_color(PANEL_BG, c_col, panel_a), scale=1, letter_gap=2, align="right")
 
-        # 6. Bottom-Right Modern Telemetry Plate (COMMITS / PEAK / STREAK + live 6-bar micro-equalizer!)
+        # 5. Bottom-Right Telemetry Plate + live 6-bar micro-equalizer
         tb_x0, tb_y0, tb_x1, tb_y1 = 312, 228, 780, 258
         if panel_a > 0.05:
             draw.rounded_rectangle([tb_x0, tb_y0, tb_x1, tb_y1], radius=3, fill=(16, 9, 11), outline=BORDER_EMBER if stats_prog > 0.5 else BORDER_DIM, width=1)
@@ -1134,18 +1140,13 @@ def main():
             stat_col = lerp_color((110, 62, 58), GOLD_BRIGHT, sp) if sp > 0.02 else (96, 54, 52)
             draw_pixel_text(draw, tb_x0 + 14, tb_y0 + 12, stat_line, stat_col, scale=1, letter_gap=2, align="left")
 
-            # Live 6-bar micro-signal equalizer matching header_unified.gif!
             for bi in range(6):
                 lvl_b = int(3 + 10 * (0.5 + 0.5 * math.sin(t_global * (4.6 + bi * 1.15) + bi * 1.35)) * (0.45 + 0.55 * max(panel_a, sp)))
                 bx_bar = tb_x1 - 48 + bi * 6
                 col_bar = WHITE_HOT if (bi == 5 and lvl_b >= 11) else (GOLD_BRIGHT if bi >= 4 else (SOLAR_ORANGE if bi >= 2 else MAGMA_CRIMSON))
                 draw.rectangle([bx_bar, tb_y1 - 6 - lvl_b, bx_bar + 3, tb_y1 - 6], fill=col_bar)
 
-        # 7. Barrel heat-smoke wisps (drawn behind/around muzzle during COOLDOWN & ACTIVE)
-        if smoke_lvl > 0.05:
-            draw_barrel_smoke(draw, muzzle_aim[0] + pose_dx, muzzle_aim[1] + pose_dy, t_global, intensity=smoke_lvl)
-
-        # 8. Foreground Layer 2: Bright square crimson/solar/gold embers lifting off lit heatmap!
+        # 6. Foreground Layer 2: Bright square crimson/solar/gold embers
         if show_hot_embers:
             for ex0, ey0, spd, ph, sz, is_gold in hot_embers:
                 ey = 24 + ((ey0 - t_global * spd) % (H - 46))
@@ -1155,12 +1156,11 @@ def main():
                     col = WHITE_HOT if (is_gold and br > 0.80) else (GOLD_BRIGHT if br > 0.65 else (SOLAR_ORANGE if br > 0.35 else MAGMA_CRIMSON))
                     draw.rectangle([int(ex), int(ey), int(ex) + sz - 1, int(ey) + sz - 1], fill=col)
 
-        # Apply additive LED heatmap bloom cleanly before sniper composite
         out_arr = np.array(pil, dtype=float)
         bf = m3(np.array(bloom_m.filter(ImageFilter.GaussianBlur(radius=3.8)), dtype=float) / 255.0)
         out_arr += bf * np.array([255.0, 96.0, 34.0])[None, None, :] * 0.55
 
-        # 9. Sniper 3-pose composite + 5x5 pixel-scatter materialization wave during DEPLOYING!
+        # 7. Sniper 3-pose composite + 5x5 pixel-scatter deploy wave
         if pose_key is not None and pose_deploy > 0.01:
             pinfo = poses[pose_key]
             spr = render_sniper_sprite(pinfo, glow_boost=glow_boost)
@@ -1183,14 +1183,21 @@ def main():
 
         frame_u8 = np.clip(out_arr, 0, 255).astype(np.uint8)
 
-        # 10. Additive Combat HUD FX: crimson laser, target lock reticle, firing plasma beam, radial shockwave
+        # 8. Exact per-pose barrel heat smoke (alpha-composited directly from active muzzle tip!)
+        if smoke_lvl > 0.05 and pose_key is not None:
+            sm_pt = muzzles.get(pose_key, muzzles["aim"])
+            frame_u8 = overlay_barrel_smoke_rgba(
+                frame_u8, sm_pt[0] + pose_dx, sm_pt[1] + pose_dy, t_global, intensity=smoke_lvl
+            )
+
+        # 9. Additive combat HUD FX (anchored strictly to matching pose muzzles!)
         if laser_target is not None:
-            m_pt = (muzzle_aim[0] + pose_dx, muzzle_aim[1] + pose_dy)
+            m_pt = (muzzles["aim"][0] + pose_dx, muzzles["aim"][1] + pose_dy)
             frame_u8 = draw_laser_additive(frame_u8, m_pt, laser_target, intensity=1.0, locked=laser_locked, t_global=t_global)
         if reticle_prog > 0.0:
             frame_u8 = draw_target_reticle_additive(frame_u8, peak_x, peak_y, reticle_prog, locked=laser_locked, t_global=t_global)
         if 0.0 <= beam_prog <= 1.0:
-            m_pt = (muzzle_aim[0] + pose_dx + 2.0, muzzle_aim[1] + pose_dy)
+            m_pt = (muzzles["fire"][0] + pose_dx, muzzles["fire"][1] + pose_dy)
             frame_u8 = draw_sniper_beam_additive(frame_u8, m_pt, (peak_x, peak_y), beam_prog)
         if 0.0 <= shock_prog <= 1.0:
             frame_u8 = draw_shockwave_ring_additive(frame_u8, peak_x, peak_y, shock_prog)
@@ -1207,7 +1214,7 @@ def main():
     # EXACT 15,380 ms TIMELINE (Synced 1:1 with header_unified.gif!)
     # =========================================================================
 
-    # PHASE 1 [0.00-2.40s] (48 x 50ms = 2400ms): BOOTING -> SCANNING (diagonal magma sweep across LED grid)
+    # PHASE 1 [0.00-2.40s] (48 x 50ms = 2400ms): BOOTING -> SCANNING
     diag_scan_idx = 28
     for k in range(48):
         u = k / 47.0
@@ -1225,7 +1232,7 @@ def main():
         durations.append(50)
         t += 0.050
 
-    # PHASE 2 [2.40-3.80s] (35 x 40ms = 1400ms, 25fps): DEPLOYING (5x5 pixel-scatter wave assembles sniper_aim.png)
+    # PHASE 2 [2.40-3.80s] (35 x 40ms = 1400ms): DEPLOYING
     diag_deploy_idx = len(raw_frames) + 17
     for k in range(35):
         u = k / 34.0
@@ -1244,7 +1251,7 @@ def main():
         durations.append(40)
         t += 0.040
 
-    # PHASE 3 [3.80-5.80s] (40 x 50ms = 2000ms, 20fps): AIMING (sweeping crimson laser scans grid -> homes onto Peak Day)
+    # PHASE 3 [3.80-5.80s] (40 x 50ms = 2000ms): AIMING
     sweep_pts = [
         cell_center(max(2, peak_c - 10), 1),
         cell_center(min(num_weeks - 2, peak_c + 6), 5),
@@ -1279,7 +1286,7 @@ def main():
         durations.append(50)
         t += 0.050
 
-    # PHASE 4 [5.80-7.00s] (24 x 50ms = 1200ms, 20fps): LOCKED (target reticle snaps hot gold-white + barrel capacitor surge)
+    # PHASE 4 [5.80-7.00s] (24 x 50ms = 1200ms): LOCKED
     diag_locked_idx = len(raw_frames) + 18
     for k in range(24):
         u = k / 23.0
@@ -1301,14 +1308,13 @@ def main():
         durations.append(50)
         t += 0.050
 
-    # PHASE 5 [7.00-7.72s] (18 x 40ms = 720ms, 25fps): FIRING (sniper_fire.png + beam + radial shockwave + micro-recoil!)
+    # PHASE 5 [7.00-7.72s] (18 x 40ms = 720ms): FIRING (seamless beam anchored to sniper_fire.png core!)
     diag_fire_idx = len(raw_frames) + 3
     shakes = [(-3, 1), (-2, -1), (2, 1), (-1, 1), (1, 0), (-1, 0)] + [(0, 0)] * 12
     for k in range(18):
         u = k / 17.0
         if k in (1, 4, 10):
             key_indices.append(len(raw_frames))
-        # Crisp shoulder recoil kickback settling back
         recoil_dx = -6.0 * math.sin(min(1.0, u * 1.4) * math.pi)
         recoil_dy = -1.5 * math.sin(min(1.0, u * 1.4) * math.pi)
         ign_r = max(0.0, (u - 0.08) / 0.92) * 480.0
@@ -1334,7 +1340,7 @@ def main():
         durations.append(40)
         t += 0.040
 
-    # PHASE 6 [7.72-9.32s] (32 x 50ms = 1600ms, 20fps): COOLDOWN (sniper_cooldown.png + rising barrel smoke + telemetry count-up)
+    # PHASE 6 [7.72-9.32s] (32 x 50ms = 1600ms): COOLDOWN
     diag_cool_idx = len(raw_frames) + 16
     for k in range(32):
         u = k / 31.0
@@ -1359,7 +1365,7 @@ def main():
         durations.append(50)
         t += 0.050
 
-    # PHASE 7 [9.32-13.98s] (66 x 70ms + 1 x 40ms = 4660ms): ZERO-STATIC ACTIVE HOLD (ashes + embers + shimmer + smoke + pulse)
+    # PHASE 7 [9.32-13.98s] (66 x 70ms + 1 x 40ms = 4660ms): ACTIVE HOLD
     diag_active_idx = len(raw_frames) + 28
     active_durs = [70] * 66 + [40]
     for k, ms in enumerate(active_durs):
@@ -1367,7 +1373,6 @@ def main():
         if k in (16, 40, 58):
             key_indices.append(len(raw_frames))
         breath = math.sin(u * math.pi * 4.0) * 1.0
-        # Two smooth crimson-gold heat shimmer waves across lit contribution cells during hold!
         sh_u = -1.0
         if 0.10 <= u <= 0.44:
             sh_u = (u - 0.10) / 0.34 * 1.25
@@ -1394,7 +1399,7 @@ def main():
         durations.append(ms)
         t += ms / 1000.0
 
-    # PHASE 8 [13.98-15.38s] (35 x 40ms = 1400ms, 25fps): STANDBY (clean reverse 5x5 tile dissolve back to obsidian)
+    # PHASE 8 [13.98-15.38s] (35 x 40ms = 1400ms): STANDBY dissolve
     end_clean = compose_frame(
         status_label="STANDBY",
         scan_prog=1.0,
@@ -1433,7 +1438,6 @@ def main():
         for arr in raw_frames
     ]
 
-    # Save 6-row quantized precision check sheet (do not commit)
     diag = np.vstack([
         np.array(q_frames[diag_scan_idx].convert("RGB")),
         np.array(q_frames[diag_deploy_idx].convert("RGB")),
