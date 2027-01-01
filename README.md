@@ -1,24 +1,8 @@
 <p align="center">
-  <img src="./header_unified.gif?v=1798803980" width="800" alt="6REBEL SINNER9 Cyber Deserter Header" />
-</p>
-
-
-<p align="center">
-  <img src="./trigun_contrib.gif?v=1798810977" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
-</p>
-
-<p align="center">
-  <img src="./goblin_heist.gif?v=1798814585" alt="Baby Goblin Daemon Live Stats Heist" width="800" />
-</p>
-
-<p align="center">
-  <img src="./arsenal_loadout.svg?v=1798783320" alt="Tactical Arsenal CLI Loadout" width="800" />
-</p>
-
-<p align="center">
-  <img src="./language_matrix.svg?v=1798783320" alt="Live 100-Node Language Pixel Matrix" width="800" />
-</p>
-
-<p align="center">
-  <img src="./terminal_footer.svg?v=1798783320" alt="git push origin main" width="800" />
+  <img src="./header_unified.gif?v=1798821711" width="800" alt="6REBEL SINNER9 Cyber Deserter Header" /><br>
+  <img src="./trigun_contrib.gif?v=1798821711" width="800" alt="Ritul13 Trigun Magma Contribution HUD" /><br>
+  <img src="./goblin_heist.gif?v=1798821711" width="800" alt="Baby Goblin Daemon Live Stats Heist" /><br>
+  <img src="./arsenal_loadout.svg?v=1798821711" width="800" alt="Tactical Arsenal CLI Loadout" /><br>
+  <img src="./language_matrix.svg?v=1798821711" width="800" alt="Live 100-Node Language Pixel Matrix" /><br>
+  <img src="./terminal_footer.svg?v=1798821711" width="800" alt="git push origin main" />
 </p>

@@ -3,7 +3,24 @@ import json
 import math
 import os
 import urllib.request
+import base64
+from io import BytesIO
 from pathlib import Path
+import numpy as np
+from PIL import Image
+
+
+def encode_bg_slice(slice_name, w, h, quality=74):
+    sp = Path("bg_slices") / slice_name
+    if not sp.exists():
+        return None
+    arr = np.array(Image.open(sp).convert("RGB").resize((w, h), Image.Resampling.LANCZOS), dtype=np.float32)
+    arr = np.power(np.clip(arr / 255.0, 0.0, 1.0), 1.18) * 255.0
+    arr *= np.array([1.03, 0.87, 0.89], dtype=np.float32)[None, None, :]
+    arr = np.clip(arr * 0.72, 0, 255).astype(np.uint8)
+    buf = BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="JPEG", quality=quality, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 USERNAME = os.environ.get("GITHUB_USERNAME", "Ritul13")
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
@@ -187,7 +204,7 @@ def build_arsenal_svg():
 
         cards.append(f"""
         <g>
-          <polygon class="tile-shell" points="{pts}" fill="#170E10" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:{tile_delay}"/>
+          <polygon class="tile-shell" points="{pts}" fill="#140B0D" fill-opacity="0.80" stroke="#7A2A20" stroke-width="1.3" style="animation-delay:{tile_delay}"/>
           <line class="tile-lip" x1="{cx+10}" y1="{cy+1}" x2="{cx+54}" y2="{cy+1}" stroke="#FF6A1A" stroke-width="2" style="animation-delay:{tile_delay}"/>
           {icon_svg(kind, cx + 12, cy + 12)}
           <text x="{cx+35}" y="{cy+22}" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">{html.escape(name)}</text>
@@ -200,6 +217,8 @@ def build_arsenal_svg():
           <text x="{cx+25}" y="{cy+78.5}" fill="{dot_col}" font-size="9" font-weight="700" font-family="{MONO_FONT}">{html.escape(status)}</text>
         </g>""")
 
+    bg_uri = encode_bg_slice("04_arsenal_loadout.png", 800, 154)
+    bg_el = f'<image href="{bg_uri}" x="0" y="0" width="800" height="154" preserveAspectRatio="none"/>' if bg_uri else '<rect width="800" height="154" fill="url(#bgA)"/>'
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="154" viewBox="0 0 800 154">
   <defs>
     <linearGradient id="bgA" x1="0" y1="0" x2="0" y2="1">
@@ -250,9 +269,9 @@ def build_arsenal_svg():
       .git-pkt {{ animation: gitPacket 6.5s ease-in-out infinite; }}
     </style>
   </defs>
-  <rect width="800" height="154" fill="url(#bgA)" rx="10"/>
+  {bg_el}
   <rect x="12" y="8" width="776" height="138" rx="8" fill="none" stroke="#541C17" stroke-width="1.5"/>
-  <rect x="18" y="14" width="764" height="126" rx="6" fill="#120A0C" stroke="#943020" stroke-width="1.5"/>
+  <rect x="18" y="14" width="764" height="126" rx="6" fill="#10080A" fill-opacity="0.68" stroke="#943020" stroke-width="1.5"/>
   <rect x="26" y="22" width="4" height="16" fill="#FF6A1A"/>
   <text x="38" y="34" fill="#FFD56B" font-size="12.5" font-weight="700" letter-spacing="1" font-family="{MONO_FONT}">TACTICAL ARSENAL // CLI LOADOUT CARTRIDGES</text>
   <text x="770" y="34" text-anchor="end" fill="#A86B5E" font-size="10" font-family="{MONO_FONT}">LS ~/ARSENAL [5 LOADED]</text>
@@ -371,6 +390,8 @@ def build_language_matrix_svg(langs, repo_count):
         )
         lx += 34 + len(label) * 7.8
 
+    bg_uri = encode_bg_slice("05_language_matrix.png", 800, 196)
+    bg_el = f'<image href="{bg_uri}" x="0" y="0" width="800" height="196" preserveAspectRatio="none"/>' if bg_uri else '<rect width="800" height="196" fill="url(#bgL)"/>'
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="196" viewBox="0 0 800 196">
   <defs>
     <linearGradient id="bgL" x1="0" y1="0" x2="0" y2="1">
@@ -381,9 +402,9 @@ def build_language_matrix_svg(langs, repo_count):
       {''.join(kf_rules)}
     </style>
   </defs>
-  <rect width="800" height="196" fill="url(#bgL)" rx="10"/>
+  {bg_el}
   <rect x="12" y="8" width="776" height="180" rx="8" fill="none" stroke="#541C17" stroke-width="1.5"/>
-  <rect x="18" y="14" width="764" height="168" rx="6" fill="#120A0C" stroke="#943020" stroke-width="1.5"/>
+  <rect x="18" y="14" width="764" height="168" rx="6" fill="#10080A" fill-opacity="0.68" stroke="#943020" stroke-width="1.5"/>
   <rect x="26" y="22" width="4" height="16" fill="#FFD56B"/>
   <text x="38" y="34" fill="#FFD56B" font-size="12.5" font-weight="700" letter-spacing="1" font-family="{MONO_FONT}">LANGUAGES // 100-NODE MAGMA RIPPLE MATRIX (1 SQ = 1%)</text>
   <text x="770" y="34" text-anchor="end" fill="#FF6A1A" font-size="10" font-weight="700" font-family="{MONO_FONT}">LIVE TELEMETRY // {repo_count} PUBLIC REPOS</text>
@@ -410,6 +431,8 @@ def build_footer_svg():
             f'<rect class="blk" x="{bx}" y="22" width="7" height="12" rx="1" fill="{col}" style="animation-delay:{delay}"/>'
         )
 
+    bg_uri = encode_bg_slice("06_terminal_footer.png", 800, 56)
+    bg_el = f'<image href="{bg_uri}" x="0" y="0" width="800" height="56" preserveAspectRatio="none"/>' if bg_uri else '<rect width="800" height="56" fill="#0B080A"/>'
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="56" viewBox="0 0 800 56">
   <defs>
     <style>
@@ -419,8 +442,8 @@ def build_footer_svg():
       .cur {{ animation: blink 1s step-end infinite; }}
     </style>
   </defs>
-  <rect width="800" height="56" fill="#0B080A" rx="8"/>
-  <rect x="12" y="6" width="776" height="44" rx="6" fill="#130A0C" stroke="#943020" stroke-width="1.5"/>
+  {bg_el}
+  <rect x="12" y="6" width="776" height="44" rx="6" fill="#10080A" fill-opacity="0.72" stroke="#943020" stroke-width="1.5"/>
   <text x="26" y="32" fill="#FF6A1A" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">ritul13@6RebelSinner9</text>
   <text x="178" y="32" fill="#9E7E74" font-size="11.5" font-family="{MONO_FONT}">~ $</text>
   <text x="204" y="32" fill="#FFF2DC" font-size="11.5" font-weight="700" font-family="{MONO_FONT}">git push origin main</text>

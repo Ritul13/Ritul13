@@ -772,28 +772,55 @@ def draw_impact_ring_additive(frame_rgb, cx, cy, prog, cyan_tint=False):
 
 
 def build_base_hud():
-    """Unified chamfered Magma Wasteland HUD matching trigun_contrib.gif framing & top telemetry rail."""
-    y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
-    top = np.array(BG_TOP, dtype=float)
-    bot = np.array(BG_BOT, dtype=float)
-    bg_arr = np.broadcast_to((top * (1.0 - y_grad) + bot * y_grad).astype(np.uint8), (H, W, 3)).copy()
+    """Unified chamfered Magma Wasteland HUD over continuous 01_header_unified dystopian slice."""
+    slice_path = os.path.join("bg_slices", "01_header_unified.png")
+    if os.path.exists(slice_path):
+        bg_src = np.array(Image.open(slice_path).convert("RGB").resize((W, H), Image.Resampling.LANCZOS), dtype=np.float32)
+        bg_src = np.power(np.clip(bg_src / 255.0, 0.0, 1.0), 1.18) * 255.0
+        bg_src *= np.array([1.03, 0.87, 0.89], dtype=np.float32)[None, None, :]
+        # Outer frame margin (~72% brightness) so sky flows seamlessly into Panel 2 below
+        outer_arr = np.clip(bg_src * 0.72, 0, 255).astype(np.uint8)
+        # Inner HUD glass (~42% brightness, slightly darker behind right wordmark for razor contrast)
+        xs = np.linspace(0.0, 1.0, W, dtype=np.float32)
+        x_scrim = 0.44 - 0.12 * smoothstep_arr((xs - 0.30) / 0.45)
+        inner_arr = np.clip(bg_src * x_scrim[None, :, None], 0, 255)
+        inner_arr[::3, :, :] *= 0.90  # subtle HUD scanlines
+        inner_arr = inner_arr.astype(np.uint8)
 
-    img = Image.fromarray(bg_arr, mode="RGB")
-    draw = ImageDraw.Draw(img)
+        img = Image.fromarray(outer_arr, mode="RGB")
+        inner_img = Image.fromarray(inner_arr, mode="RGB")
+        mask = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([12, 12, W - 13, H - 13], radius=6, fill=255)
+        img.paste(inner_img, (0, 0), mask)
 
-    for gx in range(0, W, 20):
-        draw.line([(gx, 0), (gx, H)], fill=GRID_LINE)
-    for gy in range(0, H, 20):
-        draw.line([(0, gy), (W, gy)], fill=GRID_LINE)
-
-    # Outer double chamfered HUD frame
-    draw.rounded_rectangle([6, 6, W - 7, H - 7], radius=8, outline=BORDER_DIM, width=2)
-    draw.rounded_rectangle([12, 12, W - 13, H - 13], radius=6, fill=PANEL_BG, outline=BORDER_EMBER, width=2)
-
-    for gx in range(20, W - 16, 20):
-        draw.line([(gx, 16), (gx, H - 16)], fill=(17, 10, 12))
-    for gy in range(20, H - 16, 20):
-        draw.line([(16, gy), (W - 16, gy)], fill=(17, 10, 12))
+        # Ultra-faint translucent inner HUD grid
+        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        for gx in range(20, W - 16, 20):
+            od.line([(gx, 16), (gx, H - 16)], fill=(255, 110, 70, 16))
+        for gy in range(20, H - 16, 20):
+            od.line([(16, gy), (W - 16, gy)], fill=(255, 110, 70, 16))
+        img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+        draw = ImageDraw.Draw(img)
+        draw.rounded_rectangle([6, 6, W - 7, H - 7], radius=8, outline=BORDER_DIM, width=2)
+        draw.rounded_rectangle([12, 12, W - 13, H - 13], radius=6, outline=BORDER_EMBER, width=2)
+    else:
+        y_grad = np.linspace(0.0, 1.0, H)[:, None, None]
+        top = np.array(BG_TOP, dtype=float)
+        bot = np.array(BG_BOT, dtype=float)
+        bg_arr = np.broadcast_to((top * (1.0 - y_grad) + bot * y_grad).astype(np.uint8), (H, W, 3)).copy()
+        img = Image.fromarray(bg_arr, mode="RGB")
+        draw = ImageDraw.Draw(img)
+        for gx in range(0, W, 20):
+            draw.line([(gx, 0), (gx, H)], fill=GRID_LINE)
+        for gy in range(0, H, 20):
+            draw.line([(0, gy), (W, gy)], fill=GRID_LINE)
+        draw.rounded_rectangle([6, 6, W - 7, H - 7], radius=8, outline=BORDER_DIM, width=2)
+        draw.rounded_rectangle([12, 12, W - 13, H - 13], radius=6, fill=PANEL_BG, outline=BORDER_EMBER, width=2)
+        for gx in range(20, W - 16, 20):
+            draw.line([(gx, 16), (gx, H - 16)], fill=(17, 10, 12))
+        for gy in range(20, H - 16, 20):
+            draw.line([(16, gy), (W - 16, gy)], fill=(17, 10, 12))
 
     # Corner tactical brackets
     for cx, cy, dx, dy in [(20, 20, 12, 12), (W - 21, 20, -12, 12), (20, H - 21, 12, -12), (W - 21, H - 21, -12, -12)]:
