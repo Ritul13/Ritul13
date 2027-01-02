@@ -4,7 +4,7 @@
 
 
 <p align="center">
-  <img src="./trigun_contrib.gif?v=1798867922" alt="Ritul13 Trigun Magma Contribution HUD" width="100%" />
+  <img src="./trigun_contrib.gif?v=1798869647" alt="Ritul13 Trigun Magma Contribution HUD" width="800" />
 </p>
 
 <p align="center">
